@@ -26,6 +26,7 @@ canvas{display:block}
 <div id="hud"><div id="h1"></div><div id="h2"></div></div>
 <div id="hp"><div id="hpf"></div></div>
 <div id="msg"></div>
+<div id="fps" style="position:fixed;top:6px;left:50%;transform:translateX(-50%);color:#7f7;font:700 12px monospace;background:rgba(0,0,0,.45);padding:2px 8px;border-radius:8px;pointer-events:none;z-index:9">-- FPS</div>
 <div id="joy"><div id="knob"></div></div>
 <div id="pun" class="btn">VUR</div>
 <div id="act" class="btn">...</div>
@@ -209,7 +210,7 @@ const rent=S.loungers*4,msg=`Kazanç: $${Math.floor(S.earn)}${tax?`<br>Corleone 
 dialog(`Gün ${S.day} bitti`,msg,[['Sonraki gün',()=>{S.day++;S.earn=0;time=9*60;hp=100;fired={};custs.splice(0).forEach(c=>scene.remove(c.m));enemies.splice(0).forEach(e=>scene.remove(e.m));player.position.set(4,0,8);paused=false;save()}]])}
 // ---------- main loop ----------
 const clock=new THREE.Clock();let T=0;
-function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05);T+=dt;
+let fN=0,fT=0;function loop(){requestAnimationFrame(loop);const raw=clock.getDelta();const dt=Math.min(raw,.05);T+=dt;fN++;fT+=raw;if(fT>=.5){const f=Math.round(fN/fT);const e=$('fps');e.textContent=f+' FPS';e.style.color=f>=50?'#7f7':f>=30?'#ff7':'#f77';fN=0;fT=0}
 // sea
 const p=seaG.attributes.position;for(let i=0;i<p.count;i++){const x=seaBase[i*3],y=seaBase[i*3+1];p.setZ(i,Math.sin(x*.25+T*1.3)*.25+Math.cos(y*.4+T*.9)*.2)}p.needsUpdate=true;seaG.computeVertexNormals();
 foam.position.z=-14.5+Math.sin(T*.8)*.6;foam.material.opacity=.35+Math.sin(T*.8)*.2;
