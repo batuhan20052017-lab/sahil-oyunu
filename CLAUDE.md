@@ -6,14 +6,20 @@ Mobil (Android) 3. şahıs oyun. Three.js r160 + Android WebView (WebViewAssetLo
 Her push'ta GitHub Actions APK'yı derler → Release `latest` → sabit link:
 https://github.com/batuhan20052017-lab/sahil-oyunu/releases/download/latest/SahilImparatorlugu.apk
 
-## Yapı
-- `app/src/main/assets/js/engine.js` — renderer, gün saati (TOD), dokunmatik kontroller (GTA SA tarzı), kamera, karakter (Char), dövüş, ses, UI, diyalog
-- `world.js` — Key West prologue haritası, prop'lar, ateş, marker
-- `items.js` — 7 slot hotbar envanter (Schedule 1 tarzı), sopa/tabanca, hedef kilitleme
-- `prologue.js` — hikaye scripti. Test için URL hash: `#fight` (gece baskını), `#drive` (final)
+## Yapı (app/src/main/assets/js)
+- `core.js` — paylaşılan durum `G`, zamanlayıcılar, `groundY` (zemin yüksekliği: kum eğimi + `addFloor` platformları), collider'lar
+- `gfx.js` — renderer, gökyüzü shader'ı, gün saati presetleri (`TOD`), post-processing (HDR + bloom + renk; `?ldr` ile LDR testi), dinamik çözünürlük, GFX HIGH/LOW
+- `fx.js` — parçacıklar, kan + decal, kafa üstü can barı, hasar sayıları, vuruş flaşı, mermi izi, ateş
+- `engine.js` — girdi (GTA SA tarzı), kamera, `Char`, dövüş, AI, ses, HUD, hedef göstergesi (`marker`), ana döngü
+- `world.js` — `Batch` (statik objeleri vertex-renkli birkaç mesh'e pişirir), zemin/deniz shader'ı, prop'lar, Key West, sonsuz otoyol
+- `items.js` — 7 slot hotbar, sopa/tabanca, hedef kilitleme. `GRIP` = silahın eldeki duruşu
+- `prologue.js` — hikaye scripti. Test için URL hash: `#gym`, `#fight` (gece baskını), `#drive` (final)
 - Modeller: Quaternius CC0 (models/LICENSE-Quaternius.txt). Kemik adları noktasız: `WristR`, `UpperLegL`...
+
+## Test
+`python3 -m http.server` ile assets klasörünü sun, headless Chrome (Playwright, swiftshader) ile ekran görüntüsü al. Headless ~10 FPS, oyun zamanı yarı hızda akar.
 
 ## Oyun tasarımı (Batuhan)
 - Prologue: Key West 1986, Sam'in ekibi (Tony, Big Mike, Rico), gym, Tony sopa+silah verir, gece Corleone Beach Club baskını, kaybedilir, Sam ile Miami'ye kaçış.
 - Miami (Bölüm 1, henüz yok): boş sahil + büyük yeşil alan (otel zinciri), kulübe, Walmart-çakması market, kara borsa (20:00-04:00), Corleone haracı %30 vs savaş, işçiler/günlük maaş, upgrade, sahildeki kavgalar (müşteriler sadece yumruk, Corleone silahlı).
-- His: GTA SA mobile kontroller, Schedule 1 havası, yüksek FPS, tatlı low-poly.
+- His: GTA SA mobile kontroller, Schedule 1 havası, yüksek FPS. Zıplama/yuvarlanma yok. Dövüşte kan, can barı, sert vuruş hissi isteniyor. Grafik kalitesi öncelik.
