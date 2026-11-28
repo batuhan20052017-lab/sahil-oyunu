@@ -4,10 +4,10 @@ import { G, $, SFX, vibrate, shake, strike, rand, scene, input, ui, camera } fro
 import { makeBat, makeGun, flashAt, tracer } from './world.js';
 
 export const ITEMS = {
-  bat: { name: 'Beyzbol Sopası', icon: '🏏', kind: 'melee', make: makeBat },
-  gun: { name: 'Tabanca', icon: '🔫', kind: 'gun', make: makeGun, ammo: 24 },
-  beer: { name: 'Bira', icon: '🍺', kind: 'use' },
-  glasses: { name: "Tony'nin Gözlüğü", icon: '🕶️', kind: 'keep' },
+  bat: { name: 'Baseball Bat', icon: '🏏', kind: 'melee', make: makeBat },
+  gun: { name: 'Pistol', icon: '🔫', kind: 'gun', make: makeGun, ammo: 24 },
+  beer: { name: 'Beer', icon: '🍺', kind: 'use' },
+  glasses: { name: "Tony's Shades", icon: '🕶️', kind: 'keep' },
 };
 
 const N = 7;
@@ -94,7 +94,7 @@ export function weaponAttack(p) {
     return true;
   }
   if (it.kind === 'gun') {
-    if (s.ammo <= 0) { ui.hint('Mermi bitti! Sopaya geç (slot)', 1.5); SFX.blip(); return true; }
+    if (s.ammo <= 0) { ui.hint('Out of ammo! Switch to the bat', 1.5); SFX.blip(); return true; }
     const t = lockT || nearestEnemy(p, 18, 0.5);
     if (t) p.root.rotation.y = Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z);
     p.oneShot('Gun_Shoot', 0.32, 1.6); s.ammo--; render();

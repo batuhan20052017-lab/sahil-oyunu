@@ -4,7 +4,7 @@ import { buildWorld, sea, makeGun, makeBat } from './world.js';
 import { weaponAttack } from './items.js';
 import { runPrologue } from './prologue.js';
 
-window.onerror = (m, s, l) => { const d = $('loadtxt'); if (d) d.textContent = 'Hata: ' + m + ' @' + (s || '').split('/').pop() + ':' + l; };
+window.onerror = (m, s, l) => { const d = $('loadtxt'); if (d) d.textContent = 'Error: ' + m + ' @' + (s || '').split('/').pop() + ':' + l; };
 G.weaponAttack = weaponAttack; window.G = G; window.THREE = THREE;
 
 (async () => {
@@ -20,7 +20,7 @@ G.weaponAttack = weaponAttack; window.G = G; window.THREE = THREE;
     sea.uniforms.light.value = k; sea.uniforms.sunC.value.copy(sun.color);
   });
   start();
-  $('loadtxt').textContent = 'Başlamak için dokun';
+  $('loadtxt').textContent = 'Tap to start';
   await new Promise(r => { const go = () => { removeEventListener('touchstart', go); removeEventListener('mousedown', go); removeEventListener('keydown', go); r(); }; addEventListener('touchstart', go); addEventListener('mousedown', go); addEventListener('keydown', go); });
   SFX.init();
   try { document.documentElement.requestFullscreen && await document.documentElement.requestFullscreen(); } catch (e) { }

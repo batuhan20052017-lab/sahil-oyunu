@@ -470,7 +470,7 @@ export function hudHP() { const p = G.player; if (p) $('hpfill').style.width = M
 
 // ---------------- UI helpers ----------------
 export const ui = {
-  objective(t, small = 'GÖREV') { const o = $('obj'); if (!t) { o.classList.remove('on'); return; } o.innerHTML = `<small>${small}</small>${t}`; o.classList.add('on'); SFX.ui(); },
+  objective(t, small = 'OBJECTIVE') { const o = $('obj'); if (!t) { o.classList.remove('on'); return; } o.innerHTML = `<small>${small}</small>${t}`; o.classList.add('on'); SFX.ui(); },
   hint(t, dur = 3) { const h = $('hint'); h.textContent = t; h.classList.add('on'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.remove('on'), dur * 1000); },
   bars(on) { $('bars').classList.toggle('on', on); $('btns').classList.toggle('off', on); $('joy').classList.toggle('hide', on); G.controls = !on; },
   fade(to, dur = 0.8) { const f = $('fade'); f.style.transition = `opacity ${dur}s`; f.style.opacity = to; return wait(dur); },
@@ -486,7 +486,7 @@ $('skip').addEventListener('click', () => doSkip());
 function doSkip() { G.skip = true; for (const c of G.chars) if (c.goal) { c.pos.x = c.goal.x; c.pos.z = c.goal.z; c.goal = null; const cb = c.goalCb; c.goalCb = null; cb && cb(); } $('skip').style.display = 'none'; for (const t of G.timers.slice()) if (t.skippable) { G.timers.splice(G.timers.indexOf(t), 1); t.r(); } if (dlgResolve) { if (typing) { clearInterval(typing); typing = null; } $('dlg').classList.remove('on'); const r = dlgResolve; dlgResolve = null; r(); } }
 export function say(who, en, tr, opts = {}) {
   return new Promise(res => {
-    const d = $('dlg'); $('who').textContent = who; $('tr').textContent = tr || ''; const E = $('en'); E.textContent = '';
+    const d = $('dlg'); $('who').textContent = who; const E = $('en'); E.textContent = '';
     d.classList.add('on'); let i = 0; const full = en;
     clearInterval(typing);
     typing = setInterval(() => { i += 2; E.textContent = full.slice(0, i); if (i % 6 === 0) SFX.blip(); if (i >= full.length) { clearInterval(typing); typing = null; } }, 22);

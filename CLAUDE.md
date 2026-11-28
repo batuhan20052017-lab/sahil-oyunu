@@ -1,4 +1,6 @@
-# Sahil İmparatorluğu — çalışma notları
+# Beach Empire (Sahil İmparatorluğu) — çalışma notları
+
+**Oyun tamamen İngilizce** (diyalog, UI, menüler). Türkçe metin ve altyazı yok.
 
 Mobil (Android) 3. şahıs oyun. Three.js r160 + Android WebView (WebViewAssetLoader, https://appassets.androidplatform.net/assets/).
 Her push'ta GitHub Actions APK'yı derler → Release `latest` → sabit link:
