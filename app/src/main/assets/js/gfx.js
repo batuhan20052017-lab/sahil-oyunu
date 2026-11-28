@@ -3,18 +3,39 @@ import * as THREE from 'three';
 import { G, $, clamp, lerp, store } from './core.js';
 
 export const canvas = $('c');
-export const gfx = { quality: store.get('gfx', 'high'), scale: 1, post: null, hdr: false };
+// Presets: resolution multiplier (CSS px -> render px). BLOOM adds the HDR post chain (heavy on phones).
+const MODES = { SHARP: { scale: 2.0, post: false }, BALANCED: { scale: 1.6, post: false }, FAST: { scale: 1.25, post: false }, BLOOM: { scale: 1.5, post: true } };
+const ORDER = ['SHARP', 'BALANCED', 'FAST', 'BLOOM'];
+let saved = store.get('gfx3', 'SHARP'); if (!MODES[saved]) saved = 'SHARP';
+export const gfx = { quality: saved, scale: 1, post: null, hdr: false };
 const DPR = window.devicePixelRatio || 1;
-const maxScale = () => Math.min(DPR, gfx.quality === 'high' ? 1.5 : 1.6);
 
-export const renderer = new THREE.WebGLRenderer({ canvas, antialias: gfx.quality !== 'high', powerPreference: 'high-performance', stencil: false });
-gfx.scale = maxScale();
-renderer.setPixelRatio(gfx.scale);
-renderer.setSize(innerWidth, innerHeight, false);
+export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false; // refreshed every other frame by the main loop
 export const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+
+// tileable fbm noise (3 independent channels) so shaders can sample instead of computing noise per pixel
+export const noiseTex = (() => {
+  const S = 256, data = new Uint8Array(S * S * 4);
+  for (let ch = 0; ch < 3; ch++) {
+    const acc = new Float32Array(S * S); let amp = 0.5, tot = 0;
+    for (let o = 0; o < 5; o++) {
+      const P = 4 << o, g = new Float32Array(P * P); for (let i = 0; i < g.length; i++) g[i] = Math.random();
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const fx = x / S * P, fy = y / S * P, x0 = Math.floor(fx), y0 = Math.floor(fy); let tx = fx - x0, ty = fy - y0; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
+        const x1 = (x0 + 1) % P, y1 = (y0 + 1) % P, a = g[y0 * P + x0], b = g[y0 * P + x1], c = g[y1 * P + x0], d = g[y1 * P + x1];
+        acc[y * S + x] += amp * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty);
+      }
+      tot += amp; amp *= 0.5;
+    }
+    for (let i = 0; i < S * S; i++) data[i * 4 + ch] = Math.max(0, Math.min(255, acc[i] / tot * 255));
+  }
+  for (let i = 0; i < S * S; i++) data[i * 4 + 3] = 255;
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+})();
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.15, 600);
@@ -25,7 +46,7 @@ scene.add(hemi);
 export const sun = new THREE.DirectionalLight(0xfff0d6, 2.5);
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 140 });
-sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 1.5;
 scene.add(sun, sun.target);
 scene.fog = new THREE.Fog(0xa8dcff, 70, 330);
 
@@ -40,14 +61,12 @@ const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
   uniforms: {
     top: { value: env.top }, mid: { value: env.mid }, bot: { value: env.bot }, sunC: { value: new THREE.Color() }, sunP: { value: env.sunDir },
-    cloudLit: { value: new THREE.Color() }, cloudShade: { value: new THREE.Color() }, cover: { value: 0.5 }, stars: { value: 0 }, t: env.time,
+    cloudLit: { value: new THREE.Color() }, cloudShade: { value: new THREE.Color() }, cover: { value: 0.5 }, stars: { value: 0 }, t: env.time, nz: { value: noiseTex },
   },
   vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z = gl_Position.w; }`,
   fragmentShader: `
-    uniform vec3 top,mid,bot,sunC,sunP,cloudLit,cloudShade; uniform float cover,stars,t; varying vec3 vP;
+    uniform vec3 top,mid,bot,sunC,sunP,cloudLit,cloudShade; uniform float cover,stars,t; uniform sampler2D nz; varying vec3 vP;
     float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-    float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
-    float fbm(vec2 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*noise(p); p=p*2.03+vec2(17.,3.); a*=.5; } return s; }
     void main(){
       vec3 d = normalize(vP); float y = d.y;
       vec3 c = mix(mid, top, smoothstep(0., .6, y));
@@ -56,8 +75,8 @@ const skyMat = new THREE.ShaderMaterial({
       float s = max(dot(d, normalize(sunP)), 0.);
       c += sunC*(pow(s,900.)*12. + pow(s,60.)*.5 + pow(s,7.)*.16);
       if (y > 0.015) {
-        vec2 uv = d.xz/(y+.14)*1.25 + t*vec2(.012,.005);
-        float n = fbm(uv); float cov = smoothstep(cover, cover+.22, n);
+        vec2 uv = d.xz/(y+.14)*.085 + t*vec2(.0009,.0004);
+        float n = texture2D(nz, uv).r*.62 + texture2D(nz, uv*2.9+.37).g*.38; float cov = smoothstep(cover, cover+.22, n);
         vec3 cc = mix(cloudShade, cloudLit, smoothstep(cover, cover+.5, n)) + sunC*pow(s,5.)*.35*cov;
         c = mix(c, cc, cov*smoothstep(.015,.22,y)*.92);
         if (stars > 0.) { vec2 g = d.xz/(y+.3)*90.; vec2 id = floor(g); float st = step(.985, hash(id))*smoothstep(.35,.0,length(fract(g)-.5)); c += vec3(st)*stars*(1.-cov)*(.6+.4*sin(t*3.+hash(id)*40.)); }
@@ -74,7 +93,7 @@ sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
 export const TOD = {
   morning: { top: 0x1f7fe0, mid: 0x8fd0ff, bot: 0xfff0d2, sun: 0xfff1d8, sunI: 2.7, hemiS: 0xb8dcff, hemiG: 0xf2d6a2, hemiI: 1.05, fog: 0xbfe6ff, fogN: 90, fogF: 380, dir: [0.55, 0.78, -0.3], stars: 0, exp: 0.92, cloudLit: 0xffffff, cloudShade: 0xb9cfe6, cover: 0.52, bloom: 0.45, th: 1.35, sat: 1.18, tint: [1.02, 1.0, 0.97], rim: 0x334455, win: 0, vig: 0.55 },
   sunset: { top: 0x2a2f7a, mid: 0xff7a55, bot: 0xffc46b, sun: 0xff9a55, sunI: 2.4, hemiS: 0xff9a7a, hemiG: 0x7a4a6a, hemiI: 0.95, fog: 0xf5946e, fogN: 60, fogF: 320, dir: [-0.75, 0.2, -0.62], stars: 0.15, exp: 0.95, cloudLit: 0xffb07a, cloudShade: 0x7a4a78, cover: 0.48, bloom: 0.6, th: 1.1, sat: 1.25, tint: [1.05, 0.98, 0.95], rim: 0x7a3a22, win: 0.6, vig: 0.7 },
-  night: { top: 0x04071a, mid: 0x111a44, bot: 0x2a2a5c, sun: 0x9db4ff, sunI: 1.0, hemiS: 0x5566b0, hemiG: 0x2a2444, hemiI: 1.0, fog: 0x0e1430, fogN: 50, fogF: 260, dir: [0.35, 0.8, -0.45], stars: 1, exp: 1.25, cloudLit: 0x2a3466, cloudShade: 0x0a0e24, cover: 0.58, bloom: 0.6, th: 1.0, sat: 1.15, tint: [0.95, 1.0, 1.1], rim: 0x223366, win: 1, vig: 0.9 },
+  night: { top: 0x04071a, mid: 0x111a44, bot: 0x2a2a5c, sun: 0xa9bcff, sunI: 1.35, hemiS: 0x6678c8, hemiG: 0x3a3258, hemiI: 1.4, fog: 0x0e1430, fogN: 50, fogF: 260, dir: [0.35, 0.8, -0.45], stars: 1, exp: 1.25, cloudLit: 0x2a3466, cloudShade: 0x0a0e24, cover: 0.58, bloom: 0.6, th: 1.0, sat: 1.15, tint: [0.95, 1.0, 1.1], rim: 0x223366, win: 1, vig: 0.9 },
   dawn: { top: 0x3b5fb4, mid: 0xff9d6e, bot: 0xffd9a0, sun: 0xffb27a, sunI: 2.5, hemiS: 0xffc4a4, hemiG: 0x8a6c80, hemiI: 1.35, fog: 0xffb48c, fogN: 60, fogF: 330, dir: [0.35, 0.16, -0.92], stars: 0, exp: 0.95, cloudLit: 0xffc79a, cloudShade: 0x8a6a8c, cover: 0.46, bloom: 0.6, th: 1.1, sat: 1.25, tint: [1.05, 0.99, 0.95], rim: 0x804428, win: 0.35, vig: 0.7 },
 };
 const COLS = ['top', 'mid', 'bot', 'sun', 'hemiS', 'hemiG', 'fog', 'cloudLit', 'cloudShade', 'rim'];
@@ -96,7 +115,7 @@ function applyTOD(dt) {
   env.sunDir.set(...cur.dir).normalize(); env.rim.value.copy(cur.rim); env.winGlow.value = cur.win;
   env.light = clamp(cur.sunI / 3, 0, 1); env.night = cur.stars;
   grade.exp = cur.exp; grade.bloom = cur.bloom; grade.th = cur.th; grade.sat = cur.sat; grade.tint.set(...cur.tint); grade.vig = cur.vig;
-  if (!gfx.post) renderer.toneMappingExposure = cur.exp * 0.82;
+  if (!gfx.post) renderer.toneMappingExposure = cur.exp * 0.78;
 }
 
 // ---------------- post-processing ----------------
@@ -164,32 +183,34 @@ function makePost() {
   };
 }
 export function setQuality(q) {
-  gfx.quality = q; store.set('gfx', q);
-  if (q === 'high') { if (!gfx._post) gfx._post = makePost(); gfx.post = gfx._post; } else gfx.post = null;
+  if (!MODES[q]) q = 'SHARP';
+  gfx.quality = q; store.set('gfx3', q); const m = MODES[q];
+  if (m.post) { if (!gfx._post) gfx._post = makePost(); gfx.post = gfx._post; } else gfx.post = null;
   renderer.toneMapping = gfx.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-  sun.shadow.mapSize.set(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
-  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  gfx.scale = Math.min(gfx.scale, maxScale()); applySize(); dirty = true;
-  const b = $('gfx'); if (b) b.textContent = 'GFX: ' + (gfx.post ? (gfx.hdr ? 'HIGH' : 'MED') : 'LOW');
+  gfx.scale = Math.min(DPR, m.scale); applySize(); dirty = true; lowT = 0;
+  const b = $('gfx'); if (b) b.textContent = 'GFX: ' + q;
 }
+export function nextQuality() { setQuality(ORDER[(ORDER.indexOf(gfx.quality) + 1) % ORDER.length]); }
 function applySize() { renderer.setPixelRatio(gfx.scale); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (gfx.post) gfx.post.resize(); }
 addEventListener('resize', applySize);
+let lowT = 0;
 setQuality(gfx.quality);
 
 // ---------------- frame ----------------
-let fN = 0, fT = 0, lowT = 0, highT = 0;
+let fN = 0, fT = 0, frameNo = 0;
 export function frame(raw) {
   env.time.value += raw;
   applyTOD(raw);
   sky.position.copy(camera.position);
+  renderer.shadowMap.needsUpdate = (frameNo++ & 1) === 0;
   if (gfx.post) gfx.post.render(); else renderer.render(scene, camera);
-  // fps + dynamic resolution
   fN++; fT += raw;
   if (fT >= 0.5) {
-    const fps = Math.round(fN / fT), e = $('fps'); e.textContent = `${fps} FPS`; e.style.color = fps >= 50 ? '#7f7' : fps >= 30 ? '#ff7' : '#f77';
-    if (fps < 45) { lowT += fT; highT = 0; } else if (fps >= 57) { highT += fT; lowT = 0; } else lowT = highT = 0;
-    if (lowT > 1.5 && gfx.scale > 0.8) { gfx.scale = Math.max(0.8, gfx.scale - 0.15); applySize(); lowT = 0; }
-    if (highT > 6 && gfx.scale < maxScale()) { gfx.scale = Math.min(maxScale(), gfx.scale + 0.1); applySize(); highT = 0; }
+    const fps = Math.round(fN / fT), e = $('fps'); e.textContent = `${fps} FPS · ${Math.round(canvas.width)}x${Math.round(canvas.height)}`; e.style.color = fps >= 50 ? '#7f7' : fps >= 30 ? '#ff7' : '#f77';
+    // one-way automatic step down (never bounces back up, so no resize stutter)
+    const q = gfx.quality, limit = q === 'SHARP' ? 42 : q === 'BALANCED' ? 30 : 0;
+    if (fps < limit && G.time > 4) lowT += fT; else lowT = Math.max(0, lowT - fT);
+    if (lowT > 3) { lowT = 0; setQuality(q === 'SHARP' ? 'BALANCED' : 'FAST'); }
     fN = 0; fT = 0;
   }
 }

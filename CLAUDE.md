@@ -16,6 +16,14 @@ https://github.com/batuhan20052017-lab/sahil-oyunu/releases/download/latest/Sahi
 - `prologue.js` — hikaye scripti. Test için URL hash: `#gym`, `#fight` (gece baskını), `#drive` (final)
 - Modeller: Quaternius CC0 (models/LICENSE-Quaternius.txt). Kemik adları noktasız: `WristR`, `UpperLegL`...
 
+## Performans kuralları (Redmi Note 12 Pro'da v0.3 kasmıştı)
+- Varsayılan mod post-processing'siz (GFX: SHARP/BALANCED/FAST = sadece çözünürlük). HDR bloom zinciri yalnızca `BLOOM` modunda, isteğe bağlı.
+- Sahnedeki ışık sayısı sabit kalmalı (2 PointLight: `G.clubGlow` + namlu ışığı). Oyun içinde ışık eklemek/çıkarmak bütün shader'ları yeniden derletir → donma.
+- Shader'da piksel başına noise hesaplama yok; `noiseTex` örnekle.
+- Gölge haritası 1024, iki karede bir güncellenir. Çözünürlük yalnızca aşağı doğru otomatik iner (zıplama yok).
+- Efekt/karakter shader'ları yükleme ekranında `warmup()` ile derlenir. HUD öğelerini `transform` ile hareket ettir (left/top değil).
+- Koşma tuşu yok: joystick az = yürü, çok = koş, sonuna kadar = depar.
+
 ## Test
 `python3 -m http.server` ile assets klasörünü sun, headless Chrome (Playwright, swiftshader) ile ekran görüntüsü al. Headless ~10 FPS, oyun zamanı yarı hızda akar.
 

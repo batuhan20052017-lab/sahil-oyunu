@@ -80,7 +80,7 @@ export async function runPrologue() {
   if (!S) {
     // ============ 1. WAKE UP ============
     setTOD('morning');
-    P.fixedY = P.ghost = true; P.pos.set(POI.bed.x, 0.74, POI.bed.z + 0.9); P.root.rotation.set(-Math.PI / 2 - 0.07, 0, 0); P.play('Idle', 0, 0.25);
+    P.fixedY = P.ghost = true; P.pos.set(POI.bed.x, 0.6, POI.bed.z + 0.74); P.root.rotation.set(0, 0, 0); P.locked = 999; { const a = P.play('Death', 0, 1); a.paused = true; a.time = a.getClip().duration; }
     await cine(true); showHotbar(false);
     camShot(V(POI.bed.x + 1.5, 2.25, POI.bed.z - 1.5), V(POI.bed.x, 0.75, POI.bed.z - 0.2));
     camShot(V(POI.bed.x + 2.3, 1.9, POI.bed.z - 2.0), V(POI.bed.x, 0.8, POI.bed.z - 0.1), 5);
@@ -90,15 +90,15 @@ export async function runPrologue() {
     say('Uncle Sam', 'KID! Get your sleepy butt out here!', { auto: 2.6 });
     await wait(1.8);
     await ui.fade(1, 0.3);
-    P.root.rotation.set(0, Math.PI, 0); P.pos.set(POI.bed.x + 1.2, 0.25, POI.bed.z - 0.5); P.fixedY = P.ghost = false; P.loco = null; P.oneShot('Interact', 1.0, 0.9);
+    P.cur.paused = false; P.root.rotation.set(0, Math.PI, 0); P.pos.set(POI.bed.x + 1.2, 0.25, POI.bed.z - 0.5); P.fixedY = P.ghost = false; P.locked = 0; P.loco = null; P.oneShot('Interact', 1.0, 0.9, 0);
     camShot(V(POI.shack.x + 0.6, 1.75, POI.shack.z - 5.6), V(POI.shack.x - 0.4, 1.35, POI.shack.z));
     ui.fade(0, 0.5); await wait(1.3);
     camShot(V(POI.shack.x + 3.2, 1.6, POI.shack.z - 9.5), V(POI.shack.x, 1.3, POI.shack.z - 3), 2.4);
     await P.moveTo(POI.shack.x, POI.shack.z - 2.6); await P.moveTo(POI.shack.x + 0.6, POI.shack.z - 6.6);
     P.root.rotation.y = Math.PI / 2; await cine(false); camFollow(true);
     ui.objective('Go see Uncle Sam'); marker.on(sam);
-    ui.hint('Left side: move · Drag right side: look around', 4.5);
-    after(5, () => ui.hint('Hold 🏃 to sprint · follow the yellow arrow', 3.5));
+    ui.hint('Left stick: push a little to walk, all the way to run', 4.5);
+    after(5, () => ui.hint('Drag the right side to look around · follow the yellow arrow', 4));
 
     // ============ 2. SAM ============
     await talkWhenNear(sam);
@@ -241,7 +241,7 @@ export async function runPrologue() {
 
     // ============ 7. ESCAPE TO THE CAR ============
     holster();
-    ui.objective("Get to Sam's car!"); marker.show(POI.car.x, POI.car.z - 2.6); ui.hint('Hold 🏃 and RUN!', 3);
+    ui.objective("Get to Sam's car!"); marker.show(POI.car.x, POI.car.z - 2.6); ui.hint('Push the stick all the way and RUN!', 3);
     FX.fire(F.x - 22, 0.3, 9, 0.9, false); FX.fire(F.x - 38, 0.3, 17, 0.8, false); FX.fire(F.x - 50, 0.3, 11, 0.7, false);
     for (const g of [...gunners, ...wave2.filter(w => !w.dead)]) { g.invuln = false; g.ai = g.weapon === 'gun' ? gunAI : brawlerAI; g.acc = 0.16; g.dmg = 6; }
     sam.ai = null; sam.moveTo(POI.car.x + 1.6, POI.car.z - 2.6, true);

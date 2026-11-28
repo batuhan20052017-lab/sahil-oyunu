@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import * as SkeletonUtils from './lib/SkeletonUtils.js';
 import { G, $, clamp, damp, rand, angLerp, after, wait, vibrate, groundY } from './core.js';
-import { renderer, scene, camera, sun, env, frame, canvas, addRim, gfx, setQuality } from './gfx.js';
+import { renderer, scene, camera, sun, env, frame, canvas, addRim, nextQuality } from './gfx.js';
 import * as FX from './fx.js';
 
 // ---------------- asset loading ----------------
@@ -96,10 +96,9 @@ export function holdBtn(el, onDown, onUp) {
   el.addEventListener('mousedown', () => { SFX.init(); onDown && onDown(); }); el.addEventListener('mouseup', () => onUp && onUp());
 }
 holdBtn($('bPunch'), () => { input.attack = true; input.attackHeld = true; }, () => input.attackHeld = false);
-holdBtn($('bSprint'), () => input.sprint = true, () => input.sprint = false);
 holdBtn($('bAct'), () => input.act = true);
 holdBtn($('bAim'), () => input.aim = true, () => input.aim = false);
-holdBtn($('gfx'), () => setQuality(gfx.quality === 'high' ? 'low' : 'high'));
+holdBtn($('gfx'), () => nextQuality());
 addEventListener('keydown', e => { input.keys[e.code] = true; SFX.init(); if (e.code === 'KeyJ' || e.code === 'Space') input.attack = true; if (e.code === 'KeyE') input.act = true; if (e.code === 'KeyQ') input.aim = true; });
 addEventListener('keyup', e => { input.keys[e.code] = false; if (e.code === 'KeyQ') input.aim = false; });
 let mDown = false; canvas.addEventListener('mousedown', e => { mDown = true; camLX = e.clientX; camLY = e.clientY; });
@@ -109,7 +108,7 @@ function readMove() {
   const k = input.keys; let x = input.mx, y = input.my;
   const kx = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0), ky = (k.KeyS || k.ArrowDown ? 1 : 0) - (k.KeyW || k.ArrowUp ? 1 : 0);
   if (kx || ky) { x = kx; y = ky; }
-  return { x, y, m: Math.min(1, Math.hypot(x, y)), sprint: input.sprint || !!k.ShiftLeft };
+  return { x, y, m: (kx || ky) && !k.ShiftLeft && k.KeyC ? 0.4 : Math.min(1, Math.hypot(x, y)) };
 }
 
 // ---------------- camera rig ----------------
@@ -129,8 +128,8 @@ function updateCamera(dt) {
     cam.yaw -= input.camDX * 0.0062; cam.pitch = clamp(cam.pitch + input.camDY * 0.0042, -0.12, 1.1);
     if (pl.speed > 1.2 && G.time - input.lastCamTouch > 1.4 && !input.touchingCam && !pl.aiming) { cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI, 1 - Math.exp(-1.5 * dt)); cam.pitch = damp(cam.pitch, 0.28, 1.2, dt); }
     if (pl.aiming) cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI - 0.25, 1 - Math.exp(-6 * dt));
-    const want = pl.aiming ? 3.6 : pl.speed > 6 ? 6.3 : 5.4; cam.dist = damp(cam.dist, want, 3, dt);
-    if (pl.speed > 6) fov = 61; if (pl.aiming) fov = 48;
+    const want = pl.aiming ? 3.6 : pl.speed > 5.8 ? 6.2 : 5.4; cam.dist = damp(cam.dist, want, 3, dt);
+    if (pl.speed > 5.8) fov = 60; if (pl.aiming) fov = 48;
     _v.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
     _w.set(p.x, p.y + cam.height, p.z);
     if (pl.aiming) { _w.x += Math.cos(cam.yaw) * 0.55; _w.z -= Math.sin(cam.yaw) * 0.55; }
@@ -321,13 +320,13 @@ function updatePlayer(dt) {
   if (p.locked <= 0) {
     if (mv.m > 0.08) {
       const ang = Math.atan2(mv.x, mv.y) + cam.yaw;
-      const target = p.aiming ? 1.7 : mv.sprint ? 7.4 : mv.m > 0.65 ? 4.7 : 1.8 * (mv.m / 0.65) + 0.4;
-      p.speed = damp(p.speed, target, mv.sprint ? 5 : 7, dt);
+      const target = p.aiming ? 1.7 : mv.m < 0.5 ? 0.9 + mv.m * 2.2 : mv.m < 0.92 ? 4.8 : 6.9;
+      p.speed = damp(p.speed, target, target > 6 ? 4 : 7, dt);
       if (!p.aiming) p.root.rotation.y = angLerp(p.root.rotation.y, ang, 1 - Math.exp(-12 * dt));
       p.vel.x = damp(p.vel.x, Math.sin(ang) * p.speed, 12, dt); p.vel.z = damp(p.vel.z, Math.cos(ang) * p.speed, 12, dt);
     } else { p.speed = damp(p.speed, 0, 9, dt); p.vel.x = damp(p.vel.x, 0, 10, dt); p.vel.z = damp(p.vel.z, 0, 10, dt); }
     p.setLoco(p.speed);
-    if (p.speed > 1) { p.stepT -= dt * p.speed; if (p.stepT <= 0) { p.stepT = 2.3; SFX.step(); if (p.speed > 6 && p.pos.y < 0.1) FX.dust(p.pos.x, p.pos.y, p.pos.z, 2, 0.6); } }
+    if (p.speed > 1) { p.stepT -= dt * p.speed; if (p.stepT <= 0) { p.stepT = 2.3; SFX.step(); if (p.speed > 5.8 && p.pos.y < 0.1) FX.dust(p.pos.x, p.pos.y, p.pos.z, 2, 0.6); } }
   }
   comboT -= dt; if (comboT < 0) combo = 0;
   if ((input.attack || (input.attackHeld && p.weapon === 'gun')) && p.locked <= 0.1) playerAttack(p);
@@ -375,7 +374,7 @@ export const marker = (() => {
     if (on && dist < 7) { nav.style.opacity = 0; return; }
     if (!on) { const k = Math.max(Math.abs(sx) / mx, sy > 0 ? sy / my : -sy / lo, 0.0001); sx /= k; sy /= k; if (behind && sy > -lo * 0.99) sy = -lo; }
     if (sy < -0.02) sx = clamp(sx, -0.5, 0.52);
-    nav.style.opacity = 1; nav.style.left = ((sx + 1) / 2 * innerWidth) + 'px'; nav.style.top = ((1 - sy) / 2 * innerHeight) + 'px';
+    nav.style.opacity = 1; nav.style.transform = `translate3d(${((sx + 1) / 2 * innerWidth) | 0}px,${((1 - sy) / 2 * innerHeight) | 0}px,0)`;
     nav.classList.toggle('edge', !on); navA.style.transform = on ? 'rotate(180deg)' : `rotate(${Math.atan2(sx, sy)}rad)`; navD.textContent = Math.round(dist) + ' m';
   });
   return { on(c) { target = c; g.visible = true; }, show(x, z) { target = { x, z }; g.visible = true; }, hide() { target = null; g.visible = false; nav.style.opacity = 0; } };
@@ -385,7 +384,7 @@ export const marker = (() => {
 export const ui = {
   objective(t, small = 'OBJECTIVE') { const o = $('obj'); if (!t) { o.classList.remove('on'); return; } o.innerHTML = `<small>${small}</small>${t}`; o.classList.add('on'); SFX.ui(); },
   hint(t, dur = 3) { const h = $('hint'); h.textContent = t; h.classList.add('on'); clearTimeout(h._t); h._t = setTimeout(() => h.classList.remove('on'), dur * 1000); },
-  bars(on) { $('bars').classList.toggle('on', on); $('btns').classList.toggle('off', on); $('joy').classList.toggle('hide', on); G.controls = !on; if (on) { input.mx = input.my = 0; input.sprint = input.aim = false; } },
+  bars(on) { $('bars').classList.toggle('on', on); $('btns').classList.toggle('off', on); $('joy').classList.toggle('hide', on); G.controls = !on; if (on) { input.mx = input.my = 0; input.aim = false; } },
   fade(to, dur = 0.8) { const f = $('fade'); f.style.transition = `opacity ${dur}s`; f.style.opacity = to; return wait(dur); },
   async loc(big, small, dur = 3) { const l = $('loc'); l.innerHTML = `<small>${small}</small>${big}`; l.style.opacity = 1; await wait(dur); l.style.opacity = 0; },
   hp(on) { $('hpbar').classList.toggle('on', on); hudHP(); },
@@ -412,6 +411,13 @@ export function say(who, text, opts = {}) {
 $('dlg').addEventListener('touchstart', e => { e.preventDefault(); dlgResolve && dlgResolve(); }, { passive: false });
 $('dlg').addEventListener('click', () => dlgResolve && dlgResolve());
 addEventListener('keydown', e => { if ((e.code === 'Enter' || e.code === 'KeyF') && dlgResolve) dlgResolve(); });
+
+// compile every shader + upload character geometry while the loading screen is still up
+export function warmup() {
+  const d = new Char('suit', { team: 'npc' }); d.pos.set(0, -40, 0); d.fixedY = d.ghost = true;
+  try { renderer.compile(scene, camera); } catch (e) { }
+  setTimeout(() => d.remove(), 1500);
+}
 
 // ---------------- main loop ----------------
 const clock = new THREE.Clock();

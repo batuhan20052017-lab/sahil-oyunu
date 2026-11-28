@@ -2,6 +2,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none
 #c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #ui{position:fixed;inset:0;pointer-events:none;color:#fff;overflow:hidden}
 #ui *{box-sizing:border-box}
+#vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.34) 100%)}
 #hurt{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(255,0,0,0) 45%,rgba(200,0,0,.85) 100%);opacity:0;transition:opacity .35s}
 #top{position:absolute;top:5px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:20;font:700 10px monospace}
 #fps{background:rgba(0,0,0,.4);padding:2px 8px;border-radius:8px;color:#7f7}
@@ -12,12 +13,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none
 #hpbar{position:absolute;top:16px;right:calc(16px + env(safe-area-inset-right));width:160px;height:10px;background:rgba(0,0,0,.55);border-radius:6px;overflow:hidden;border:1px solid rgba(255,255,255,.35);opacity:0;transition:opacity .4s}
 #hpbar.on{opacity:1}
 #hpfill{height:100%;width:100%;background:linear-gradient(90deg,#ff3b30,#ff8a5b);transition:width .2s}
-#nav{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;transition:opacity .25s;z-index:3}
-#navA{position:absolute;left:-17px;top:-17px;width:34px;height:34px;line-height:32px;text-align:center;font-size:18px;color:#3a2600;background:#ffc83d;border-radius:50%;box-shadow:0 0 12px rgba(255,200,61,.9),0 2px 6px rgba(0,0,0,.5);animation:pulse 1s infinite}
+#nav{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .25s;z-index:3;will-change:transform}
+#navA{position:absolute;left:-17px;top:-17px;width:34px;height:34px;line-height:32px;text-align:center;font-size:18px;color:#3a2600;background:#ffc83d;border-radius:50%;box-shadow:0 0 12px rgba(255,200,61,.9),0 2px 6px rgba(0,0,0,.5)}
 #navD{position:absolute;left:-30px;top:20px;width:60px;text-align:center;font:900 12px "Trebuchet MS",sans-serif;text-shadow:0 1px 3px #000,0 0 6px #000;color:#ffe9b0}
 #nav.edge #navA{width:42px;height:42px;left:-21px;top:-21px;line-height:40px;font-size:22px}
-@keyframes pulse{50%{box-shadow:0 0 22px rgba(255,200,61,1),0 2px 6px rgba(0,0,0,.5)}}
-#reticle{position:absolute;width:46px;height:46px;margin:-23px 0 0 -23px;border:3px solid #ff4d4d;border-radius:50%;display:none;box-shadow:0 0 10px #ff4d4d, inset 0 0 6px #ff4d4d}
+#reticle{position:absolute;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;will-change:transform;border:3px solid #ff4d4d;border-radius:50%;display:none;box-shadow:0 0 10px #ff4d4d, inset 0 0 6px #ff4d4d}
 #reticle.green{border-color:#7f7;box-shadow:0 0 10px #7f7, inset 0 0 6px #7f7}
 #reticle::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:50%}
 .dmg{position:absolute;font:900 20px "Trebuchet MS",sans-serif;color:#fff;text-shadow:0 0 4px #c00,0 2px 0 #600;transform:translate(-50%,-50%) scale(.6);opacity:1;transition:transform .7s cubic-bezier(.2,.9,.3,1),opacity .7s ease-in;z-index:2}
@@ -45,12 +45,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none
 #btns .b{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;background:rgba(20,20,30,.45);border:2px solid rgba(255,255,255,.55);pointer-events:auto;transition:transform .08s, opacity .2s;text-shadow:0 1px 3px #000}
 #btns .b.dn{transform:scale(.88);background:rgba(255,182,39,.5)}
 #bPunch{width:92px;height:92px;right:calc(30px + env(safe-area-inset-right));bottom:26px;font-size:34px}
-#bSprint{width:64px;height:64px;right:calc(136px + env(safe-area-inset-right));bottom:20px}
-#bAim{width:64px;height:64px;right:calc(34px + env(safe-area-inset-right));bottom:134px;opacity:0;pointer-events:none}
+#bAim{width:66px;height:66px;right:calc(138px + env(safe-area-inset-right));bottom:20px;opacity:0;pointer-events:none}
 #btns #bAim.on{opacity:1;pointer-events:auto}
 #bAct{width:74px;height:74px;right:calc(124px + env(safe-area-inset-right));bottom:100px;background:rgba(40,170,100,.7);font-size:12px;letter-spacing:.5px;opacity:0;pointer-events:none}
-#btns #bAct.on{opacity:1;pointer-events:auto;animation:pulseg 1s infinite}
-@keyframes pulseg{50%{box-shadow:0 0 18px rgba(80,255,150,.9)}}
+#btns #bAct.on{opacity:1;pointer-events:auto;box-shadow:0 0 16px rgba(80,255,150,.8)}
 #btns.off .b{opacity:0!important;pointer-events:none!important}
 #hotbar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:5px;pointer-events:auto;z-index:4;transition:opacity .3s}
 #hotbar.off{opacity:0;pointer-events:none}
@@ -59,6 +57,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none
 #hotbar .s i{position:absolute;left:4px;top:1px;font:700 10px monospace;color:rgba(255,255,255,.6);font-style:normal}
 #hotbar .s b{position:absolute;right:3px;bottom:1px;font:700 10px monospace;color:#ffe1a8}
 #hotbar .s.new{animation:pop .5s 3}
+#tap{will-change:opacity}
 @keyframes pop{50%{transform:scale(1.18)}}
 #itemname{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);font-weight:900;font-size:13px;text-shadow:0 1px 3px #000;opacity:0;transition:opacity .3s}
 #skip{position:absolute;right:16px;top:44px;background:rgba(0,0,0,.5);padding:6px 14px;border-radius:14px;font-size:13px;font-weight:700;pointer-events:auto;display:none;z-index:9}

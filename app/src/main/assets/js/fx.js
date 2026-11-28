@@ -116,6 +116,8 @@ export function tracer(a, b) {
 
 // ---------------- health bars over heads ----------------
 const barBg = new THREE.SpriteMaterial({ color: 0x000000, opacity: 0.6, transparent: true, depthTest: false, depthWrite: false, fog: false });
+// warm-up dummies so every effect shader is compiled during loading, not mid-fight
+{ const d = new THREE.Sprite(barBg); d.visible = false; scene.add(d); const f = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff3b30, depthTest: false, depthWrite: false, transparent: true, fog: false })); f.visible = false; scene.add(f); }
 const _r = new THREE.Vector3();
 const bars = [];
 export function showHP(c) {
@@ -150,7 +152,6 @@ export function dmgNumber(x, y, z, n, crit) {
 // ---------------- fire ----------------
 const fireTex = canvasTex(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,220,1)'); r.addColorStop(.3, 'rgba(255,190,60,.9)'); r.addColorStop(.7, 'rgba(255,80,20,.4)'); r.addColorStop(1, 'rgba(255,40,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
 const smokeTex = canvasTex(64, 64, g => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(40,40,44,.6)'); r.addColorStop(1, 'rgba(30,30,34,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
-let fireLights = 0;
 export function fire(x, y, z, size = 1, light = true, smoke = true) {
   const grp = new THREE.Group(); grp.position.set(x, y, z); scene.add(grp);
   const parts = [], n = Math.max(3, Math.round(9 * Math.min(size, 1.6)));
@@ -159,8 +160,9 @@ export function fire(x, y, z, size = 1, light = true, smoke = true) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sm ? smokeTex : fireTex, blending: sm ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, transparent: true, color: sm ? new THREE.Color(1, 1, 1) : new THREE.Color(1.3, 1.05, 0.8) }));
     s.userData = { life: rand(0, 1), speed: rand(0.8, 1.4), ox: rand(-0.5, 0.5) * size, oz: rand(-0.5, 0.5) * size, sm }; grp.add(s); parts.push(s);
   }
-  let pl = null;
-  if (light && fireLights < 3) { pl = new THREE.PointLight(0xff7a2a, 3, 12 * size, 1.4); pl.position.y = 0.8; grp.add(pl); fireLights++; }
+  // big fires borrow the scene's one ambient point light instead of adding lights (adding lights recompiles every shader)
+  const pl = light && G.clubGlow && !G.clubGlow.userData.fire ? G.clubGlow : null;
+  if (pl) { pl.userData.fire = true; pl.color.set(0xff7a2a); pl.position.set(x, y + 2.5, z - 6); pl.distance = 46; }
   const up = dt => {
     for (const s of parts) {
       const u = s.userData; u.life += dt * u.speed * (u.sm ? 0.4 : 1); if (u.life > 1) u.life -= 1;
@@ -168,10 +170,10 @@ export function fire(x, y, z, size = 1, light = true, smoke = true) {
       const sc = (u.sm ? 1 + l * 2.8 : 1.3 * (1 - l * 0.7)) * size; s.scale.set(sc, sc * (u.sm ? 1 : 1.5), 1);
       s.material.opacity = u.sm ? 0.55 * Math.sin(l * Math.PI) : 1 - l;
     }
-    if (pl) pl.intensity = (5 + Math.sin(G.time * 17) * 0.9 + Math.sin(G.time * 7.3) * 1.2) * size;
+    if (pl) pl.intensity = 34 + Math.sin(G.time * 17) * 5 + Math.sin(G.time * 7.3) * 7;
   };
   G.updaters.push(up);
-  grp.userData.kill = () => { scene.remove(grp); G.updaters.splice(G.updaters.indexOf(up), 1); if (pl) fireLights--; };
+  grp.userData.kill = () => { scene.remove(grp); G.updaters.splice(G.updaters.indexOf(up), 1); };
   return grp;
 }
 // soft additive glow (lamps, neon spill)

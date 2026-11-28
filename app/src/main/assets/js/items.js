@@ -102,7 +102,7 @@ G.updaters.push(() => {
     if (lockT) {
       if (p.locked <= 0) p.root.rotation.y = Math.atan2(lockT.pos.x - p.pos.x, lockT.pos.z - p.pos.z);
       _p.set(lockT.pos.x, lockT.pos.y + 1.25, lockT.pos.z).project(camera);
-      ret.style.display = 'block'; ret.style.left = ((_p.x + 1) / 2 * innerWidth) + 'px'; ret.style.top = ((1 - _p.y) / 2 * innerHeight) + 'px';
+      ret.style.display = 'block'; ret.style.transform = `translate3d(${((_p.x + 1) / 2 * innerWidth) | 0}px,${((1 - _p.y) / 2 * innerHeight) | 0}px,0)`;
       ret.className = lockT.hp / lockT.maxHp > 0.5 ? 'green' : '';
     } else ret.style.display = 'none';
   } else { lockT = null; if (p.aiming) { p.aiming = false; p.loco = null; } ret.style.display = 'none'; }

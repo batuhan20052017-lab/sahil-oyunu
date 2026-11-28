@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { G, $ } from './core.js';
-import { loadAssets, start, SFX } from './engine.js';
+import { loadAssets, start, SFX, warmup } from './engine.js';
 import { buildWorld } from './world.js';
 import { weaponAttack } from './items.js';
 import { runPrologue } from './prologue.js';
@@ -21,7 +21,9 @@ const M = n => 'models/' + n + '.glb';
     sportsCar: M('SportsCar'), normalCar: M('NormalCar1'), taxi: M('Taxi'), suv: M('SUV'),
   }, p => { $('loadbar').style.width = (p * 100) + '%'; });
   buildWorld();
+  warmup();
   start();
+  await new Promise(r => setTimeout(r, 600)); // let the first frames (shader compile, uploads) happen behind the loading screen
   $('loadtxt').textContent = 'Tap to start';
   await new Promise(r => { const go = () => { removeEventListener('touchstart', go); removeEventListener('mousedown', go); removeEventListener('keydown', go); r(); }; addEventListener('touchstart', go); addEventListener('mousedown', go); addEventListener('keydown', go); });
   SFX.init();

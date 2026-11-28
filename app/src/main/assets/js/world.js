@@ -1,7 +1,7 @@
 // World building: static batching, ground + sea, props, Key West, endless highway
 import * as THREE from 'three';
 import { G, rand, pick, clamp, lerp, addFloor, addCollider } from './core.js';
-import { scene, camera, env, canvasTex, M } from './gfx.js';
+import { scene, camera, env, canvasTex, M, noiseTex } from './gfx.js';
 import { ASSETS, bounds } from './engine.js';
 import * as FX from './fx.js';
 
@@ -152,7 +152,7 @@ export const LEVEL = -0.3;
 export const sea = (() => {
   const mat = new THREE.ShaderMaterial({
     fog: true, transparent: true, depthWrite: false,
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 }, level: { value: LEVEL }, light: { value: 1 }, deep: { value: new THREE.Color(0x0a5f9a) }, shallow: { value: new THREE.Color(0x36d6c4) }, skyA: { value: new THREE.Color() }, skyB: { value: new THREE.Color() }, sunD: { value: new THREE.Vector3() }, sunC: { value: new THREE.Color() } }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { t: { value: 0 }, level: { value: LEVEL }, light: { value: 1 }, deep: { value: new THREE.Color(0x0a5f9a) }, shallow: { value: new THREE.Color(0x36d6c4) }, skyA: { value: new THREE.Color() }, skyB: { value: new THREE.Color() }, sunD: { value: new THREE.Vector3() }, sunC: { value: new THREE.Color() }, nz: { value: null } }]),
     vertexShader: `uniform float t, level; varying vec3 vW;
       #include <fog_pars_vertex>
       float wav(vec2 p){ return sin(p.x*.22+t*1.0)*.5 + sin(p.y*.31-t*1.25+p.x*.07)*.35 + sin((p.x+p.y)*.55+t*1.9)*.15; }
@@ -160,29 +160,22 @@ export const sea = (() => {
         vec4 mvPosition = viewMatrix*w; gl_Position = projectionMatrix*mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `uniform float t, level, light; uniform vec3 deep, shallow, skyA, skyB, sunD, sunC; varying vec3 vW;
+    fragmentShader: `uniform float t, level, light; uniform vec3 deep, shallow, skyA, skyB, sunD, sunC; uniform sampler2D nz; varying vec3 vW;
       #include <fog_pars_fragment>
-      float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-      float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
       void main(){
         vec2 p = vW.xz; float depth = vW.y - min(0., (vW.z+3.)*.12);
-        vec2 g = vec2(0.); float ph;
-        ph = dot(p, vec2(.8,.6))*.9 + t*1.3; g += vec2(.8,.6)*.9*.045*cos(ph);
-        ph = dot(p, vec2(-.5,.86))*1.7 + t*1.9; g += vec2(-.5,.86)*1.7*.026*cos(ph);
-        ph = dot(p, vec2(.3,-.95))*2.9 + t*2.6; g += vec2(.3,-.95)*2.9*.015*cos(ph);
-        ph = dot(p, vec2(-.9,-.3))*4.3 + t*3.1; g += vec2(-.9,-.3)*4.3*.009*cos(ph);
-        float n1 = noise(p*.9 + t*.25);
-        g += (vec2(noise(p*1.7+vec2(t*.35,0.)), noise(p*1.7+vec2(5.2,t*.35)))-.5)*.16;
+        vec3 nA = texture2D(nz, p*.045 + vec2(t*.016, t*.009)).rgb, nB = texture2D(nz, p*.11 - vec2(t*.021, -t*.013)).rgb;
+        vec2 g = (nA.rg - .5)*.34 + (nB.gb - .5)*.2;
+        float ph = dot(p, vec2(.8,.6))*.9 + t*1.3; g += vec2(.8,.6)*.04*cos(ph);
         vec3 N = normalize(vec3(-g.x, 1., -g.y)); vec3 V = normalize(cameraPosition - vW);
         float fres = .03 + .97*pow(1.-max(dot(N,V),0.), 5.);
         vec3 base = mix(shallow, deep, smoothstep(0., 3.4, depth));
-        float ca = pow(abs(sin(p.x*1.6 + sin(p.y*1.3+t)*1.3 + t*.6) * sin(p.y*1.8 + sin(p.x*1.1-t*.8)*1.2)), 5.);
-        base += ca*.3*(1.-smoothstep(0., 2.4, depth))*shallow;
+        base += pow(nA.b*nB.r*2.6, 4.)*.5*(1.-smoothstep(0., 2.4, depth))*shallow;
         vec3 R = reflect(-V, N); vec3 refl = mix(skyA, skyB, clamp(R.y*1.5, 0., 1.));
         vec3 c = mix(base*light, refl, fres*.8);
-        float sd = max(dot(R, sunD), 0.); c += sunC*(pow(sd, 300.)*10. + pow(sd, 20.)*.22*n1);
+        float sd = max(dot(R, sunD), 0.); c += sunC*(pow(sd, 260.)*7. + pow(sd, 20.)*.2*nA.r);
         float edge = 1.-smoothstep(0., .1 + .05*sin(p.x*.7+t*1.3), depth);
-        float band = smoothstep(.5, 1., sin(depth*7. - t*1.4 + noise(p*.35)*4.)) * (1.-smoothstep(.12, 1.25, depth)) * noise(p*3.+t*.3);
+        float band = smoothstep(.5, 1., sin(depth*7. - t*1.4 + nA.g*5.)) * (1.-smoothstep(.12, 1.25, depth)) * nB.b*1.6;
         float foam = clamp(edge + band, 0., 1.);
         c = mix(c, vec3(.3+.8*light), foam*.88);
         float a = smoothstep(-.02, .1, depth); a = max(a*(.7 + .3*smoothstep(0.,1.6,depth)), foam*a);
@@ -192,6 +185,7 @@ export const sea = (() => {
         #include <fog_fragment>
       }`,
   });
+  mat.uniforms.nz.value = noiseTex;
   const near = new THREE.PlaneGeometry(720, 64, 240, 42); near.rotateX(-Math.PI / 2); near.translate(0, 0, -34.5);
   const far = new THREE.PlaneGeometry(1600, 700, 8, 4); far.rotateX(-Math.PI / 2); far.translate(0, 0, -416);
   const a = new THREE.Mesh(near, mat), b = new THREE.Mesh(far, mat); a.frustumCulled = b.frustumCulled = false; a.renderOrder = b.renderOrder = 2; scene.add(a, b);
@@ -230,12 +224,16 @@ function stringLights(g, x1, y1, z1, x2, y2, z2, n = 9, colsA = [0xffd27a, 0xff7
   const mid = bx(g, Math.hypot(x2 - x1, z2 - z1), 0.012, 0.012, 0x222222, (x1 + x2) / 2, (y1 + y2) / 2 - 0.15, (z1 + z2) / 2, 0, Math.atan2(-(z2 - z1), x2 - x1), 0);
 }
 export function makeBeer() { const g = new THREE.Group(); const c = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.13, 8), M(0xc98a2b)); g.add(c); const l = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.05, 8), M(0xf5f0e0)); l.position.y = 0.01; g.add(l); const n = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.03, 0.07, 8), M(0xc98a2b)); n.position.y = 0.1; g.add(n); return g; }
+let batSrc = null, gunSrc = null; // built once, then cloned (clones share geometry + material)
 export function makeBat() {
-  const pts = [[0.018, 0], [0.026, 0.01], [0.017, 0.03], [0.015, 0.3], [0.02, 0.48], [0.031, 0.66], [0.035, 0.8], [0.033, 0.86], [0.02, 0.885], [0, 0.89]].map(p => new THREE.Vector2(p[0], p[1]));
-  const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 10), M(0xc9935a)); m.castShadow = true; g.add(m);
-  const tape = new THREE.Mesh(new THREE.CylinderGeometry(0.0185, 0.0175, 0.24, 8), M(0x22252b)); tape.position.y = 0.15; g.add(tape); return g;
+  if (!batSrc) {
+    const pts = [[0.018, 0], [0.026, 0.01], [0.017, 0.03], [0.015, 0.3], [0.02, 0.48], [0.031, 0.66], [0.035, 0.8], [0.033, 0.86], [0.02, 0.885], [0, 0.89]].map(p => new THREE.Vector2(p[0], p[1]));
+    batSrc = new THREE.Group(); const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 10), M(0xc9935a)); m.castShadow = true; batSrc.add(m);
+    const tape = new THREE.Mesh(new THREE.CylinderGeometry(0.0185, 0.0175, 0.24, 8), M(0x22252b)); tape.position.y = 0.15; batSrc.add(tape);
+  }
+  return batSrc.clone();
 }
-export function makeGun() { const g = new THREE.Group(); const m = bake(model('pistol', { len: 0.24 }), { vib: 0 }); m.children.forEach(c => c.castShadow = false); g.add(m); return g; }
+export function makeGun() { if (!gunSrc) { gunSrc = bake(model('pistol', { len: 0.24 }), { vib: 0 }); gunSrc.children.forEach(c => c.castShadow = false); } const g = new THREE.Group(); g.add(gunSrc.clone()); return g; }
 
 // ---------- structures ----------
 function shack(x, z) {
@@ -399,7 +397,7 @@ function town(x0, x1) {
     const key = BLD[(i * 7 + 3) % BLD.length]; const wid = key === 'b2Wide' ? 15.5 : key === 'b3Small' ? 8 : 9 + (i % 3) * 0.6;
     building(key, x + wid / 2, 46, wid, i * 3 + 1, { cast: false }); x += wid + (i % 4 === 3 ? 2.4 : 0.3); i++;
   }
-  for (let xx = x0 + 6, k = 0; xx < x1; xx += 19, k++) building(k % 2 ? 'b6Stack' : 'b4Center', xx, 60 + (k % 3) * 3, 12, k * 5 + 2, { cast: false });
+  for (let xx = x0 + 6, k = 0; xx < x1; xx += 27, k++) building(k % 2 ? 'b6Stack' : 'b4Center', xx, 60 + (k % 3) * 3, 12, k * 5 + 2, { cast: false });
 }
 const CARS = [['normalCar', { Blue: 0x3fa7d6 }], ['taxi', {}], ['suv', { White: 0xf4f1e6 }], ['normalCar', { Blue: 0xff8fb1 }], ['sportsCar', { Orange: 0xffd23f, DarkOrange: 0xe0b020 }], ['suv', { White: 0x2b2b33 }], ['normalCar', { Blue: 0x7fd1ca }]];
 function carModel(key, tint = {}, o = {}) { return model(key, { zup: true, len: key === 'suv' ? 4.7 : 4.4, ...o }); }
@@ -420,12 +418,12 @@ function roadStrip(len, xc, parent = scene, withTown = true) {
   for (let i = 0; i < n; i++) { m4.makeTranslation(xc - len / 2 + 3 + i * 6, 0.045, 38); dash.setMatrixAt(i, m4); } dash.frustumCulled = false; add(dash);
   for (const zz of [33.75, 42.25]) { const l = new THREE.Mesh(new THREE.BoxGeometry(len, 0.012, 0.1), new THREE.MeshLambertMaterial({ color: 0xe8e8e8 })); l.position.set(xc, 0.045, zz); add(l); }
 }
-function lightPools(list, parent = scene) {
+function lightPools(list, parent = scene, color = 0xffc070, k = 0.5) {
   const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({ map: FX.softTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffc070, opacity: 0 });
+  const mat = new THREE.MeshBasicMaterial({ map: FX.softTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color, opacity: 0 });
   const im = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4(), s = new THREE.Vector3(), q = new THREE.Quaternion();
   list.forEach(([x, z, sz = 13, y = 0.2], i) => { s.set(sz, 1, sz); m4.compose(new THREE.Vector3(x, y + i * 0.001, z), q, s); im.setMatrixAt(i, m4); }); im.frustumCulled = false; im.renderOrder = 3; parent.add(im);
-  G.updaters.push(() => { mat.opacity = env.winGlow.value * 0.5; im.visible = env.winGlow.value > 0.02; });
+  G.updaters.push(() => { mat.opacity = env.winGlow.value * k; im.visible = env.winGlow.value > 0.02; });
 }
 
 // =====================================================================
@@ -468,6 +466,7 @@ export function buildWorld() {
   for (const [x, z] of G.torchSpots) place('torch', x, 0, z, { h: 1.7 });
   B.build();
   lightPools([...pools.map(p => [p[0], p[1] - 2.5, 15, 0.2]), [POI.pier.x - 2.3, -25.3, 7, 0.4], [POI.shack.x + 1.9, 8.2, 6, 0.22], [POI.gym.x, 7.2, 14, 0.05]]);
+  lightPools([[POI.club.x, 8, 36, 0.24], [POI.club.x - 9, 12, 14, 0.42], [POI.club.x + 9, 12, 14, 0.42]], scene, 0xff5fd0, 0.38);
   // boats
   for (const [x, z, s] of [[-70, -48, 9], [10, -70, 11], [75, -55, 8], [150, -80, 12]]) { const b = bake(model('boatSail', { len: s })); b.position.set(x, LEVEL - 0.1, z); b.rotation.y = rand(0, 6); scene.add(b); G.updaters.push(() => { b.position.y = LEVEL - 0.12 + Math.sin(G.time * 0.9 + x) * 0.13; b.rotation.z = Math.sin(G.time * 0.7 + x) * 0.05; }); }
   const ship = bake(model('cruise', { len: 95 })); ship.position.set(-160, LEVEL - 1.5, -330); ship.rotation.y = Math.PI / 2; scene.add(ship); G.updaters.push(dt => { ship.position.x += dt * 1.2; });
