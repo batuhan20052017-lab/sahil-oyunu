@@ -1,259 +1,31 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<style>
-html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:-apple-system,Roboto,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
-canvas{display:block}
-#hud{position:fixed;top:6px;left:10px;right:10px;display:flex;justify-content:space-between;color:#fff;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none;font-size:15px}
-#hud div{background:rgba(0,0,0,.35);padding:4px 10px;border-radius:10px;line-height:1.35}
-#hp{position:fixed;top:64px;left:10px;width:110px;height:8px;background:rgba(0,0,0,.5);border-radius:5px;overflow:hidden}
-#hpf{height:100%;background:#e33;width:100%}
-#joy{position:fixed;left:24px;bottom:24px;width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.4)}
-#knob{position:absolute;left:40px;top:40px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.55)}
-.btn{position:fixed;border-radius:50%;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;text-align:center;border:2px solid rgba(255,255,255,.6);text-shadow:0 1px 2px #000;font-size:13px}
-#act{right:30px;bottom:34px;width:84px;height:84px;background:rgba(40,160,90,.7)}
-#pun{right:130px;bottom:24px;width:66px;height:66px;background:rgba(200,50,50,.7)}
-#msg{position:fixed;top:44%;left:50%;transform:translate(-50%,-50%);color:#fff;font-weight:800;font-size:22px;text-shadow:0 2px 6px #000;pointer-events:none;text-align:center;opacity:0;transition:opacity .4s}
-#dlg,#shop{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(15,15,25,.94);color:#fff;border-radius:16px;padding:14px 18px;max-width:78%;max-height:88%;overflow:auto;display:none;border:2px solid #f5b942;z-index:5}
-#dlg h3,#shop h3{margin:0 0 6px;color:#f5b942;font-size:16px}
-#dlg p{margin:6px 0 10px;font-size:15px;line-height:1.4}
-.opt{display:block;width:100%;margin:5px 0;padding:10px;background:#2a2f45;color:#fff;border:1px solid #556;border-radius:10px;font-size:14px;text-align:left}
-.opt:active{background:#445}
-.opt.off{opacity:.4}
-#shop .row{display:flex;gap:6px;flex-wrap:wrap}
-#shop .opt{flex:1 1 44%}
-</style></head><body>
-<div id="hud"><div id="h1"></div><div id="h2"></div></div>
-<div id="hp"><div id="hpf"></div></div>
-<div id="msg"></div>
-<div id="fps" style="position:fixed;top:6px;left:50%;transform:translateX(-50%);color:#7f7;font:700 12px monospace;background:rgba(0,0,0,.45);padding:2px 8px;border-radius:8px;pointer-events:none;z-index:9">-- FPS</div>
-<div id="joy"><div id="knob"></div></div>
-<div id="pun" class="btn">VUR</div>
-<div id="act" class="btn">...</div>
-<div id="dlg"></div>
-<div id="shop"></div>
-<script src="three.min.js"></script>
-<script>
-"use strict";
-// ---------- helpers ----------
-const $=id=>document.getElementById(id);
-const R=(a,b)=>a+Math.random()*(b-a);
-const pick=a=>a[Math.floor(Math.random()*a.length)];
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-let SAVE={};try{SAVE=JSON.parse(localStorage.getItem('sahil1')||'{}')}catch(e){}
-// ---------- state ----------
-const S=Object.assign({money:100,day:1,stock:{soda:0,sun:0,ice:0},loungers:0,umbrellas:0,hut:0,rep:0,mode:'none',demanded:false,raided:false,earn:0,war:false},SAVE);
-let time=9*60,paused=false,uiOpen=false,hp=100;
-const PRICE={soda:8,sun:12,ice:6},COST={soda:3,sun:5,ice:2},NAME={soda:'Soda',sun:'Günes kremi',ice:'Dondurma'};
-function save(){try{localStorage.setItem('sahil1',JSON.stringify(S))}catch(e){}}
-// ---------- renderer ----------
-const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
-renderer.setSize(innerWidth,innerHeight);
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-document.body.appendChild(renderer.domElement);
-const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x8fd3ff);
-scene.fog=new THREE.Fog(0x8fd3ff,45,120);
-const cam=new THREE.PerspectiveCamera(48,innerWidth/innerHeight,.1,200);
-addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
-const hemi=new THREE.HemisphereLight(0xcfe9ff,0xe8d3a0,.75);scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xfff2d0,1.05);
-sun.position.set(20,35,15);sun.castShadow=true;
-sun.shadow.mapSize.set(1024,1024);
-Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,near:1,far:90});
-scene.add(sun);scene.add(sun.target);
-const M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.85},o||{}));
-function box(w,h,d,c,x,y,z,parent){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;(parent||scene).add(m);return m}
-// sand texture
-function sandTex(){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.fillStyle='#e9d39a';g.fillRect(0,0,128,128);
-for(let i=0;i<900;i++){g.fillStyle=`rgba(${150+Math.random()*80|0},${130+Math.random()*60|0},${70+Math.random()*50|0},.35)`;g.fillRect(Math.random()*128,Math.random()*128,2,2)}
-const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(30,9);return t}
-const sand=new THREE.Mesh(new THREE.PlaneGeometry(200,28),M(0xffffff,{map:sandTex()}));
-sand.rotation.x=-Math.PI/2;sand.position.set(0,0,0);sand.receiveShadow=true;scene.add(sand);
-// sea
-const seaG=new THREE.PlaneGeometry(220,70,44,14);
-const sea=new THREE.Mesh(seaG,M(0x2aa9d6,{roughness:.25,metalness:.1,transparent:true,opacity:.92}));
-sea.rotation.x=-Math.PI/2;sea.position.set(0,-.25,-49);scene.add(sea);
-const seaBase=seaG.attributes.position.array.slice();
-const foam=new THREE.Mesh(new THREE.PlaneGeometry(200,1.2),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.5}));
-foam.rotation.x=-Math.PI/2;foam.position.set(0,.03,-14);scene.add(foam);
-// road + city
-box(220,.1,7,0x35373d,0,.03,13.5);
-for(let x=-100;x<100;x+=6)box(2.6,.02,.3,0xf5e050,x,.1,13.5);
-box(220,.1,40,0x8a8f98,0,0,38).receiveShadow=true;
-// big market (Walmart-ish knockoff)
-const market=box(24,9,13,0x2d5fb4,-25,4.5,27,scene);
-box(24.4,2.2,.4,0xf2c230,-25,8,20.4);
-const sign=(()=>{const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');g.fillStyle='#f2c230';g.fillRect(0,0,512,96);g.fillStyle='#1b3a7a';g.font='bold 64px sans-serif';g.textAlign='center';g.fillText('WALMARKET ★',256,68);
-const t=new THREE.CanvasTexture(c);const m=new THREE.Mesh(new THREE.PlaneGeometry(14,2.6),new THREE.MeshBasicMaterial({map:t}));m.position.set(-25,8.05,20.65);scene.add(m)})();
-box(5,5,.3,0x9ee3ff,-25,2.5,20.55);
-box(12,.3,3,0xcfd3da,-25,5.2,19);
-// other city blocks
-[[-60,34,10,16,0xb9774f],[-6,31,14,11,0xc9b6a0],[14,33,10,17,0x7e8fa6],[36,32,16,13,0xd18b6a],[58,34,12,15,0xa5a05c]].forEach(b=>box(b[2],b[3],9,b[4],b[0],b[3]/2,b[1]));
-// palm trees
-function palm(x,z){const g=new THREE.Group();box(.4,5,.4,0x7a5230,0,2.5,0,g).rotation.z=.12;
-for(let i=0;i<6;i++){const l=box(.35,.12,3.2,0x2f9a46,0,5.1,0,g);l.rotation.y=i*Math.PI/3;l.position.set(Math.sin(i*Math.PI/3)*1.4,5.1,Math.cos(i*Math.PI/3)*1.4);l.rotation.x=.4}
-g.position.set(x,0,z);g.scale.setScalar(.75);scene.add(g)}
-for(let i=0;i<12;i++)palm(-55+i*10+R(-2,2),R(9.2,10));
-// ---------- people ----------
-function human(shirt,skin,pants){const g=new THREE.Group();
-const body=box(.9,1.1,.5,shirt,0,1.45,0,g);
-const head=new THREE.Mesh(new THREE.SphereGeometry(.36,12,10),M(skin));head.position.y=2.25;head.castShadow=true;g.add(head);
-const l1=box(.34,.9,.38,pants,-.24,.45,0,g),l2=box(.34,.9,.38,pants,.24,.45,0,g);
-const a1=box(.26,.9,.28,skin,-.6,1.45,0,g),a2=box(.26,.9,.28,skin,.6,1.45,0,g);
-g.userData={l1,l2,a1,a2,body,head};scene.add(g);return g}
-function anim(h,spd,t){const u=h.userData;const s=Math.sin(t*10)*Math.min(spd,1)*.7;u.l1.rotation.x=s;u.l2.rotation.x=-s;u.a1.rotation.x=-s;u.a2.rotation.x=s}
-const SKINS=[0xf1c8a0,0xd9a273,0xa8734b,0x7a4e31];
-// player
-const player=human(0xe84c3d,0xf1c8a0,0x2f4f9e);player.position.set(4,0,8);
-const cap=box(.8,.18,.8,0xffffff,0,2.6,0,player);
-// hut
-const hut=new THREE.Group();scene.add(hut);hut.position.set(0,0,4);
-let hutParts=[];
-function buildHut(){hutParts.forEach(p=>hut.remove(p));hutParts=[];const L=S.hut;
-const wall=[0xa57a4a,0xc8955a,0x3fb8a8,0xf2a33a][Math.min(L,3)];
-hutParts.push(box(5+L,3,3.2+L*.4,wall,0,1.5,0,hut));
-hutParts.push(box(5.8+L,.4,4+L*.4,L>=1?0xd95c3a:0x6b4a2b,0,3.2,0,hut));
-hutParts.push(box(5+L,.15,.9,0x8a6a40,0,1.5,-2.1-L*.2,hut));
-hutParts.push(box(1.2,1.8,.1,0x2b2b2b,-1.2,1.1,1.65+L*.2,hut));
-if(L>=1)hutParts.push(box(.9,1.7,.8,0xdfe6ee,2.1+L*.3,.85,-.2,hut));
-if(L>=2)hutParts.push(box(2.6,.6,.2,0xf2d84a,0,2.6,-1.75-L*.2,hut));
-if(L>=3)hutParts.push(box(.2,.2,.2,0xffffff,0,3.6,0,hut));}
-buildHut();
-// Uncle Sam
-const sam=human(0x2a58a8,0xf1c8a0,0xdddddd);sam.position.set(7,.35,5.2);sam.rotation.y=-.4;
-box(.9,.1,.9,0xffffff,0,2.8,0,sam).scale.set(.9,.5,.9);
-const hat=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.9,10),M(0xc0392b));hat.position.set(0,2.85,0);sam.add(hat);
-sam.userData.l1.rotation.x=-1.3;sam.userData.l2.rotation.x=-1.3;
-box(1.1,.15,1.1,0x6b4a2b,0,.2,0,sam).position.set(0,.2,.1);
-const samUmb=new THREE.Mesh(new THREE.ConeGeometry(2.4,.9,10),M(0xffffff));samUmb.position.set(7.5,4,5.2);samUmb.castShadow=true;scene.add(samUmb);
-box(.12,4,.12,0x555555,7.5,2,5.2);
-box(.9,1.1,.9,0xe8e8e8,9,.55,5.8);
-// loungers / umbrellas
-const SPOTS=[];for(let i=0;i<10;i++)SPOTS.push([-18+(i%5)*9+R(-1,1),-3-Math.floor(i/5)*5-R(0,1.5)]);
-const lMeshes=[],uMeshes=[];
-SPOTS.forEach((p,i)=>{const g=new THREE.Group();const b=box(1.1,.25,2.4,i%2?0xf2a33a:0x3fb8a8,0,.4,0,g);b.rotation.x=-.12;box(1.1,.12,.9,0xffffff,0,.8,-.9,g).rotation.x=.9;g.position.set(p[0],0,p[1]);scene.add(g);lMeshes.push(g);g.visible=false;
-const u=new THREE.Group();box(.1,3,.1,0x666666,0,1.5,0,u);const c=new THREE.Mesh(new THREE.ConeGeometry(1.9,.8,8),M(i%2?0xe84c3d:0xf5e050));c.position.y=3.2;c.castShadow=true;u.add(c);u.position.set(p[0]+1.6,0,p[1]);scene.add(u);uMeshes.push(u);u.visible=false});
-function refreshBeach(){lMeshes.forEach((m,i)=>m.visible=i<S.loungers);uMeshes.forEach((m,i)=>m.visible=i<S.umbrellas)}refreshBeach();
-// ---------- input ----------
-const keys={};addEventListener('keydown',e=>{keys[e.code]=1;if(e.code==='KeyE')doAct();if(e.code==='Space')doPunch()});addEventListener('keyup',e=>keys[e.code]=0);
-let jx=0,jy=0,jid=null;const joy=$('joy'),knob=$('knob');
-joy.addEventListener('touchstart',e=>{e.preventDefault();jid=e.changedTouches[0].identifier;moveJ(e.changedTouches[0])},{passive:false});
-joy.addEventListener('touchmove',e=>{e.preventDefault();for(const t of e.changedTouches)if(t.identifier===jid)moveJ(t)},{passive:false});
-const endJ=e=>{for(const t of e.changedTouches)if(t.identifier===jid){jid=null;jx=jy=0;knob.style.left='40px';knob.style.top='40px'}};
-joy.addEventListener('touchend',endJ);joy.addEventListener('touchcancel',endJ);
-function moveJ(t){const r=joy.getBoundingClientRect();let dx=t.clientX-(r.left+65),dy=t.clientY-(r.top+65);const l=Math.hypot(dx,dy),m=55;if(l>m){dx*=m/l;dy*=m/l}
-knob.style.left=(40+dx)+'px';knob.style.top=(40+dy)+'px';jx=dx/m;jy=dy/m}
-const tap=(el,f)=>{el.addEventListener('touchstart',e=>{e.preventDefault();f()},{passive:false});el.addEventListener('mousedown',f)};
-tap($('act'),()=>doAct());tap($('pun'),()=>doPunch());
-// ---------- UI ----------
-let msgT=0;function say(t,d){const m=$('msg');m.textContent=t;m.style.opacity=1;clearTimeout(msgT);msgT=setTimeout(()=>m.style.opacity=0,d||2200)}
-function dialog(who,text,opts){uiOpen=true;const d=$('dlg');d.innerHTML=`<h3>${who}</h3><p>${text}</p>`+opts.map((o,i)=>`<button class="opt" data-i="${i}">${o[0]}</button>`).join('');d.style.display='block';
-d.querySelectorAll('.opt').forEach(b=>{const f=e=>{e.preventDefault();e.stopPropagation();d.style.display='none';uiOpen=false;const o=opts[+b.dataset.i];if(o[1])o[1]()};b.addEventListener('click',f)})}
-function hud(){const hh=Math.floor(time/60),mm=Math.floor(time%60/10)*10;
-$('h1').innerHTML=`Gün ${S.day} · ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}<br>💵 $${Math.floor(S.money)}`;
-$('h2').innerHTML=`🥤${S.stock.soda} 🧴${S.stock.sun} 🍦${S.stock.ice}<br>⭐ ${S.rep.toFixed(1)}${S.mode==='pay'?' · Haraç':S.mode==='war'?' · SAVAŞ':''}`;
-$('hpf').style.width=hp+'%'}
-// ---------- customers / enemies ----------
-const custs=[],enemies=[];
-let spawnT=3;
-function spawnCust(){const c=human(pick([0xf5d742,0x43c1b3,0xff7f9e,0x9b6bff,0xffffff,0x66cc66]),pick(SKINS),pick([0x2255aa,0xeeeeee,0xd04040]));c.position.set(R(-30,30),0,12.5);
-const want=pick(Object.keys(PRICE));custs.push({m:c,st:'toCounter',want,pat:28,slot:0,spot:Math.floor(R(0,SPOTS.length)),t:0});}
-function waitingList(){return custs.filter(c=>c.st==='wait'||c.st==='toCounter')}
-function spawnEnemy(kind){const cfg={husband:{col:0xd0d0d0,hp:40,dmg:5,spd:2.4,w:0},thug:{col:0x111111,hp:60,dmg:9,spd:2.8,w:0x999999},boss:{col:0x000000,hp:110,dmg:14,spd:2.6,w:0xcc2222}}[kind];
-const m=human(cfg.col,pick(SKINS),0x151515);if(cfg.w){const w=box(.15,.15,1.1,cfg.w,.7,1.5,.5,m)}
-m.position.set(R(-14,14),0,12);enemies.push({m,kind,hp:cfg.hp,max:cfg.hp,dmg:cfg.dmg,spd:cfg.spd,cd:0});}
-function startRaid(){say('Corleone baskını! Sahili koru!',3000);for(let i=0;i<3;i++)spawnEnemy('thug');spawnEnemy('boss')}
-// ---------- interactions ----------
-const COUNTER=new THREE.Vector3(0,0,1.2),SAMP=new THREE.Vector3(6.4,0,5.4),DOOR=new THREE.Vector3(-25,0,18.2);
-function near(v,r){return Math.hypot(player.position.x-v.x,player.position.z-v.z)<r}
-function target(){if(uiOpen)return null;if(near(DOOR,3.2))return 'market';if(near(COUNTER,3.2)&&waitingList().some(c=>c.st==='wait'))return 'serve';if(near(SAMP,3.2))return 'sam';return null}
-function doAct(){if(uiOpen)return;const t=target();if(t==='market')openShop();else if(t==='serve')serve();else if(t==='sam')talkSam()}
-let pcd=0;
-function doPunch(){if(uiOpen||pcd>0)return;pcd=.45;player.userData.a2.rotation.x=-1.6;let hit=false;
-enemies.forEach(e=>{const d=Math.hypot(e.m.position.x-player.position.x,e.m.position.z-player.position.z);if(d<2.4){e.hp-=14;hit=true;e.m.position.x+=(e.m.position.x-player.position.x)*.2;e.m.position.z+=(e.m.position.z-player.position.z)*.2}});
-if(hit)say('💥',300)}
-function serve(){const c=waitingList().find(c=>c.st==='wait');if(!c)return;
-if(S.stock[c.want]>0){S.stock[c.want]--;const p=PRICE[c.want]+(S.hut>0?2:0);S.money+=p;S.earn+=p;S.rep=Math.min(10,S.rep+.15);c.st='toSpot';say(`+$${p}  ${NAME[c.want]}`,900)}
-else{S.rep=Math.max(0,S.rep-.3);c.st='leave';say(`${NAME[c.want]} stoğun yok! Itibar düştü`,1500)}}
-const SAM_LINES=['Evlat, sahil bir canlı gibidir. Besle, büyür.','Corleone\'lar kokuyu aldı. Er ya da geç gelecekler.','Soğuk bira, güneş ve sessizlik. Başka ne lazım?','Walmarket\'te stok yap, rafın boşsa müşteri seni unutur.','İşçi tutacak kadar paran olunca konuşuruz.','*bir yudum bira* ...Dikkatli ol.'];
-function talkSam(){
-if(S.day>=2&&S.mode==='war'&&!S.bm){S.bm=true;dialog('Uncle Sam','"I know a guy, who knows a guy, and he may be on our side." Akşam 20:00 - 04:00 arası şehirde kara borsa açılıyor. (Yakında oynanabilir!)',[['Anladım',null]]);return}
-dialog('Uncle Sam',pick(SAM_LINES),[['Tamam',null]])}
-function openShop(){uiOpen=true;const s=$('shop');
-const hutCost=[120,260,500][S.hut]||null;
-function render(){s.innerHTML=`<h3>WALMARKET 💵 $${Math.floor(S.money)}</h3><div class="row">`+
-Object.keys(PRICE).map(k=>`<button class="opt" data-b="${k}">${NAME[k]} x5 — $${COST[k]*5} (stok ${S.stock[k]})</button>`).join('')+
-`<button class="opt ${S.loungers>=SPOTS.length?'off':''}" data-b="lounger">Şezlong — $40 (${S.loungers}/${SPOTS.length})</button>`+
-`<button class="opt ${S.umbrellas>=SPOTS.length?'off':''}" data-b="umb">Şemsiye — $25 (${S.umbrellas}/${SPOTS.length})</button>`+
-`<button class="opt ${hutCost?'':'off'}" data-b="hut">Kulübe yükselt (tahta+boya) — ${hutCost?'$'+hutCost:'MAX'}</button></div>`+
-`<button class="opt" data-b="close" style="margin-top:8px;background:#4a2a2a">Çık</button>`;
-s.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{const k=b.dataset.b;
-if(k==='close'){s.style.display='none';uiOpen=false;save();return}
-const buy=(c,f)=>{if(S.money>=c){S.money-=c;f()}else say('Yetersiz para',900)};
-if(PRICE[k])buy(COST[k]*5,()=>S.stock[k]+=5);
-else if(k==='lounger'&&S.loungers<SPOTS.length)buy(40,()=>{S.loungers++;refreshBeach()});
-else if(k==='umb'&&S.umbrellas<SPOTS.length)buy(25,()=>{S.umbrellas++;refreshBeach()});
-else if(k==='hut'&&hutCost)buy(hutCost,()=>{S.hut++;buildHut()});
-render()})}
-render();s.style.display='block'}
-// ---------- events ----------
-let fired={};
-function checkEvents(){
-if(S.day===1&&time>=12*60&&!fired.h1){fired.h1=1;dialog('Kızgın koca','"Sen benim karıma nasıl güneş kremi sürersin!" Adam yumruklarını sıktı...',[['Kavga et!',()=>spawnEnemy('husband')]])}
-if(S.day>=2&&!S.demanded&&time>=13*60){S.demanded=true;dialog('Corleone Ailesi','Üç takım elbiseli adam kulübenin önünde: "Bu sahil bizim. Her gün kazancının %30\'u bize. Yoksa kötü şeyler olur."',
-[['Haraç ver (kazancın %30\'u)',()=>{S.mode='pay';say('Haraç anlaşması yapıldı',2000)}],['Reddet — savaş!',()=>{S.mode='war';say('Savaş ilan edildi! Uncle Sam seni çağırıyor...',2600)}]])}
-if(S.mode==='war'&&S.day>=3&&!fired['r'+S.day]&&time>=16*60){fired['r'+S.day]=1;startRaid()}}
-function endDay(){paused=true;let tax=0;if(S.mode==='pay'){tax=Math.floor(S.earn*.3);S.money-=tax}
-const rent=S.loungers*4,msg=`Kazanç: $${Math.floor(S.earn)}${tax?`<br>Corleone haracı: -$${tax}`:''}<br>Şezlong/şemsiye ek geliri: $${rent}`;S.money+=rent;
-dialog(`Gün ${S.day} bitti`,msg,[['Sonraki gün',()=>{S.day++;S.earn=0;time=9*60;hp=100;fired={};custs.splice(0).forEach(c=>scene.remove(c.m));enemies.splice(0).forEach(e=>scene.remove(e.m));player.position.set(4,0,8);paused=false;save()}]])}
-// ---------- main loop ----------
-const clock=new THREE.Clock();let T=0;
-let fN=0,fT=0;function loop(){requestAnimationFrame(loop);const raw=clock.getDelta();const dt=Math.min(raw,.05);T+=dt;fN++;fT+=raw;if(fT>=.5){const f=Math.round(fN/fT);const e=$('fps');e.textContent=f+' FPS';e.style.color=f>=50?'#7f7':f>=30?'#ff7':'#f77';fN=0;fT=0}
-// sea
-const p=seaG.attributes.position;for(let i=0;i<p.count;i++){const x=seaBase[i*3],y=seaBase[i*3+1];p.setZ(i,Math.sin(x*.25+T*1.3)*.25+Math.cos(y*.4+T*.9)*.2)}p.needsUpdate=true;seaG.computeVertexNormals();
-foam.position.z=-14.5+Math.sin(T*.8)*.6;foam.material.opacity=.35+Math.sin(T*.8)*.2;
-if(!paused&&!uiOpen){
-time+=dt*2;checkEvents();if(time>=20*60)endDay();
-// move
-let ix=jx+(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),iz=jy+(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0);
-const l=Math.hypot(ix,iz);if(l>.12){if(l>1){ix/=l;iz/=l}const sp=6.2;player.position.x+=ix*sp*dt;player.position.z+=iz*sp*dt;player.rotation.y=Math.atan2(ix,iz);anim(player,l,T)}else anim(player,0,T);
-player.position.x=clamp(player.position.x,-60,60);player.position.z=clamp(player.position.z,-12,40);
-// block hut and market
-const dx=player.position.x-0,dz=player.position.z-4;if(Math.abs(dx)<3.4+S.hut*.5&&Math.abs(dz)<2.4+S.hut*.2){if(Math.abs(dz)>Math.abs(dx)*.6)player.position.z=4+Math.sign(dz)*(2.4+S.hut*.2);else player.position.x=Math.sign(dx)*(3.4+S.hut*.5)}
-if(Math.abs(player.position.x+25)<12.6&&Math.abs(player.position.z-27)<7.2)player.position.z=Math.min(player.position.z,19.8);
-if(pcd>0){pcd-=dt;if(pcd<.25)player.userData.a2.rotation.x=0}
-// customers
-spawnT-=dt;const rate=Math.max(2.2,9-S.rep*.55-S.loungers*.3);
-if(spawnT<=0&&waitingList().length<3&&custs.length<14){spawnCust();spawnT=rate*R(.7,1.3)}
-custs.forEach((c,i)=>{const m=c.m;let tx,tz,sp=3;
-if(c.st==='toCounter'){const sl=waitingList().indexOf(c);tx=-1.8+sl*1.8;tz=1.0;}
-else if(c.st==='wait'){tx=-1.8+waitingList().indexOf(c)*1.8;tz=1.0;c.pat-=dt;if(c.pat<=0){c.st='leave';S.rep=Math.max(0,S.rep-.2)}}
-else if(c.st==='toSpot'){tx=SPOTS[c.spot][0];tz=SPOTS[c.spot][1]+.2}
-else if(c.st==='sit'){c.t-=dt;tx=m.position.x;tz=m.position.z;if(c.t<=0){if(c.spot<S.loungers){S.money+=4;S.earn+=4}c.st='leave'}}
-else{tx=m.position.x;tz=14.5;sp=3.4;if(m.position.z>13.8)c.dead=true}
-const ddx=tx-m.position.x,ddz=tz-m.position.z,d=Math.hypot(ddx,ddz);
-if(d>.25&&c.st!=='sit'){m.position.x+=ddx/d*sp*dt;m.position.z+=ddz/d*sp*dt;m.rotation.y=Math.atan2(ddx,ddz);anim(m,1,T+i)}else{anim(m,0,T);if(c.st==='toCounter')c.st='wait';if(c.st==='toSpot'){c.st='sit';c.t=R(14,26);m.rotation.y=Math.PI}}
-});
-for(let i=custs.length-1;i>=0;i--)if(custs[i].dead){scene.remove(custs[i].m);custs.splice(i,1)}
-// enemies
-for(let i=enemies.length-1;i>=0;i--){const e=enemies[i];if(e.hp<=0){scene.remove(e.m);enemies.splice(i,1);if(e.kind==='boss'){S.money+=80;say('Baskın püskürtüldü! +$80',2500)}else if(e.kind==='husband'){say('Kavgayı kazandın!',1200)}continue}
-const ddx=player.position.x-e.m.position.x,ddz=player.position.z-e.m.position.z,d=Math.hypot(ddx,ddz);e.cd-=dt;
-if(d>1.5){e.m.position.x+=ddx/d*e.spd*dt;e.m.position.z+=ddz/d*e.spd*dt;e.m.rotation.y=Math.atan2(ddx,ddz);anim(e.m,1,T+i)}else{anim(e.m,0,T);if(e.cd<=0){e.cd=.9;hp-=e.dmg;e.m.userData.a2.rotation.x=-1.5;setTimeout(()=>{e.m.userData.a2.rotation.x=0},200)}}}
-if(hp<=0){const loss=Math.floor(S.money*.15);S.money-=loss;hp=100;enemies.splice(0).forEach(e=>scene.remove(e.m));player.position.set(4,0,8);say(`Bayıldın! -$${loss}`,2500);if(S.mode==='war'&&S.day>=3){S.money-=Math.floor(S.money*.1);if(S.hut>0){S.hut--;buildHut();}}}
-else if(enemies.length===0&&hp<100)hp=Math.min(100,hp+dt*3);
-}
-// prompt
-const t=target();const b=$('act');b.textContent=t==='market'?'MARKET':t==='serve'?'SAT':t==='sam'?'KONUŞ':'—';b.style.opacity=t?1:.4;
-// sky/sun by time
-const f=clamp((time-9*60)/(11*60),0,1);const warm=Math.max(0,f-.7)/.3;
-const sky=new THREE.Color(0x8fd3ff).lerp(new THREE.Color(0xff9a5a),warm);scene.background=sky;scene.fog.color=sky;sun.intensity=1.05-warm*.45;
-sun.position.set(20-f*40,35-warm*18,15);
-// camera
-cam.position.lerp(new THREE.Vector3(player.position.x,19,player.position.z+17),.12);cam.lookAt(player.position.x,0,player.position.z-1);
-sun.target.position.copy(player.position);sun.position.x+=player.position.x;sun.position.z+=player.position.z;
-hud();renderer.render(scene,cam)}
-loop();
-say('Sahil İmparatorluğu — kulübeye soda/dondurma stokla!',3500);
-</script></body></html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Sahil İmparatorluğu</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./js/lib/three.module.js"}}</script>
+</head><body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <div id="fps">-- FPS</div>
+  <div id="obj"></div>
+  <div id="hpbar"><div id="hpfill"></div></div>
+  <div id="bars"><div class="bar top"></div><div class="bar bot"></div></div>
+  <div id="loc"></div>
+  <div id="title"></div>
+  <div id="dlg"><div id="who"></div><div id="en"></div><div id="tr"></div><div id="tap">▶</div></div>
+  <div id="hint"></div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="btns">
+    <div class="b" id="bPunch">👊</div>
+    <div class="b" id="bRoll">⤵</div>
+    <div class="b" id="bSprint">🏃</div>
+    <div class="b" id="bAct">E</div>
+  </div>
+  <div id="skip">Geç ⏭</div>
+  <div id="fade"></div>
+  <div id="load"><div class="t">SAHİL İMPARATORLUĞU</div><div class="s" id="loadtxt">Yükleniyor...</div><div class="pb"><div id="loadbar"></div></div></div>
+  <div id="menu"></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body></html>
