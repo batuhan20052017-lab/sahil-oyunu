@@ -1,0 +1,7 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'com.sahil.game'
+  compileSdk 34
+  defaultConfig { applicationId 'com.sahil.game'; minSdk 24; targetSdk 34; versionCode 1; versionName '0.1' }
+  buildTypes { release { signingConfig signingConfigs.debug } }
+}
