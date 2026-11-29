@@ -13,7 +13,7 @@ const DPR = window.devicePixelRatio || 1;
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', stencil: false });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.BasicShadowMap; // 1 tap per pixel (PCF costs 17) — crisp shadows suit the look
 renderer.shadowMap.autoUpdate = false; // refreshed every other frame by the main loop
 export const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
@@ -46,7 +46,7 @@ scene.add(hemi);
 export const sun = new THREE.DirectionalLight(0xfff0d6, 2.5);
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 140 });
-sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05; sun.shadow.mapSize.set(1024, 1024); sun.shadow.radius = 1.5;
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.045; sun.shadow.mapSize.set(2048, 2048);
 scene.add(sun, sun.target);
 scene.fog = new THREE.Fog(0xa8dcff, 70, 330);
 
@@ -94,7 +94,7 @@ export const TOD = {
   morning: { top: 0x1f7fe0, mid: 0x8fd0ff, bot: 0xfff0d2, sun: 0xfff1d8, sunI: 2.7, hemiS: 0xb8dcff, hemiG: 0xf2d6a2, hemiI: 1.05, fog: 0xbfe6ff, fogN: 90, fogF: 380, dir: [0.55, 0.78, -0.3], stars: 0, exp: 0.92, cloudLit: 0xffffff, cloudShade: 0xb9cfe6, cover: 0.52, bloom: 0.45, th: 1.35, sat: 1.18, tint: [1.02, 1.0, 0.97], rim: 0x334455, win: 0, vig: 0.55 },
   sunset: { top: 0x2a2f7a, mid: 0xff7a55, bot: 0xffc46b, sun: 0xff9a55, sunI: 2.4, hemiS: 0xff9a7a, hemiG: 0x7a4a6a, hemiI: 0.95, fog: 0xf5946e, fogN: 60, fogF: 320, dir: [-0.75, 0.2, -0.62], stars: 0.15, exp: 0.95, cloudLit: 0xffb07a, cloudShade: 0x7a4a78, cover: 0.48, bloom: 0.6, th: 1.1, sat: 1.25, tint: [1.05, 0.98, 0.95], rim: 0x7a3a22, win: 0.6, vig: 0.7 },
   night: { top: 0x04071a, mid: 0x111a44, bot: 0x2a2a5c, sun: 0xa9bcff, sunI: 1.35, hemiS: 0x6678c8, hemiG: 0x3a3258, hemiI: 1.4, fog: 0x0e1430, fogN: 50, fogF: 260, dir: [0.35, 0.8, -0.45], stars: 1, exp: 1.25, cloudLit: 0x2a3466, cloudShade: 0x0a0e24, cover: 0.58, bloom: 0.6, th: 1.0, sat: 1.15, tint: [0.95, 1.0, 1.1], rim: 0x223366, win: 1, vig: 0.9 },
-  dawn: { top: 0x3b5fb4, mid: 0xff9d6e, bot: 0xffd9a0, sun: 0xffb27a, sunI: 2.5, hemiS: 0xffc4a4, hemiG: 0x8a6c80, hemiI: 1.35, fog: 0xffb48c, fogN: 60, fogF: 330, dir: [0.35, 0.16, -0.92], stars: 0, exp: 0.95, cloudLit: 0xffc79a, cloudShade: 0x8a6a8c, cover: 0.46, bloom: 0.6, th: 1.1, sat: 1.25, tint: [1.05, 0.99, 0.95], rim: 0x804428, win: 0.35, vig: 0.7 },
+  dawn: { top: 0x3b5fb4, mid: 0xff9d6e, bot: 0xffd9a0, sun: 0xffb27a, sunI: 2.6, hemiS: 0xffc4a4, hemiG: 0x9a7c8c, hemiI: 1.7, fog: 0xffb48c, fogN: 60, fogF: 330, dir: [0.35, 0.16, -0.92], stars: 0, exp: 0.95, cloudLit: 0xffc79a, cloudShade: 0x8a6a8c, cover: 0.46, bloom: 0.6, th: 1.1, sat: 1.25, tint: [1.05, 0.99, 0.95], rim: 0x804428, win: 0.35, vig: 0.7 },
 };
 const COLS = ['top', 'mid', 'bot', 'sun', 'hemiS', 'hemiG', 'fog', 'cloudLit', 'cloudShade', 'rim'];
 const NUMS = ['sunI', 'hemiI', 'fogN', 'fogF', 'stars', 'exp', 'cover', 'bloom', 'th', 'sat', 'win', 'vig'];

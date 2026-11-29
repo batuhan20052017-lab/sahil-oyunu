@@ -100,12 +100,10 @@ export function swingArc(x, y, z, yaw, dir = 1) {
   const m = nextArc(); m.position.set(x, y, z); m.visible = true; m.rotation.set(0, yaw - Math.PI / 2, dir * 0.3, 'YXZ');
   tween(0.2, t => { m.material.opacity = (1 - t) * 0.9; m.rotation.y = yaw - Math.PI / 2 + (0.5 - t) * 1.5 * dir; }, () => m.visible = false);
 }
-const muzzleLight = new THREE.PointLight(0xffc070, 0, 14, 1.5); scene.add(muzzleLight);
 const nextMuzzle = pooled(4, () => new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: new THREE.Color(3, 2.2, 1) })));
 export function muzzle(pos) {
   const s = nextMuzzle(); s.position.copy(pos); s.visible = true; s.scale.setScalar(rand(0.5, 0.8)); s.material.rotation = rand(0, 6);
-  muzzleLight.position.copy(pos); muzzleLight.intensity = 22;
-  tween(0.07, t => { s.material.opacity = 1 - t; muzzleLight.intensity = 22 * (1 - t); }, () => { s.visible = false; muzzleLight.intensity = 0; }, true);
+  tween(0.07, t => { s.material.opacity = 1 - t; }, () => { s.visible = false; }, true);
 }
 const UP = new THREE.Vector3(0, 1, 0), _d = new THREE.Vector3();
 const nextTracer = pooled(8, () => new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3, 1.4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
@@ -160,9 +158,8 @@ export function fire(x, y, z, size = 1, light = true, smoke = true) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: sm ? smokeTex : fireTex, blending: sm ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, transparent: true, color: sm ? new THREE.Color(1, 1, 1) : new THREE.Color(1.3, 1.05, 0.8) }));
     s.userData = { life: rand(0, 1), speed: rand(0.8, 1.4), ox: rand(-0.5, 0.5) * size, oz: rand(-0.5, 0.5) * size, sm }; grp.add(s); parts.push(s);
   }
-  // big fires borrow the scene's one ambient point light instead of adding lights (adding lights recompiles every shader)
-  const pl = light && G.clubGlow && !G.clubGlow.userData.fire ? G.clubGlow : null;
-  if (pl) { pl.userData.fire = true; pl.color.set(0xff7a2a); pl.position.set(x, y + 2.5, z - 6); pl.distance = 46; }
+  // no real lights (per-pixel point lights are too expensive on phones): big fires get a flickering ground glow instead
+  let pl = null; if (light) { pl = glow(x, 0.5, z - 3, 26 * size, 0xff6a20); pl.material.opacity = 0.35; }
   const up = dt => {
     for (const s of parts) {
       const u = s.userData; u.life += dt * u.speed * (u.sm ? 0.4 : 1); if (u.life > 1) u.life -= 1;
@@ -170,10 +167,10 @@ export function fire(x, y, z, size = 1, light = true, smoke = true) {
       const sc = (u.sm ? 1 + l * 2.8 : 1.3 * (1 - l * 0.7)) * size; s.scale.set(sc, sc * (u.sm ? 1 : 1.5), 1);
       s.material.opacity = u.sm ? 0.55 * Math.sin(l * Math.PI) : 1 - l;
     }
-    if (pl) pl.intensity = 34 + Math.sin(G.time * 17) * 5 + Math.sin(G.time * 7.3) * 7;
+    if (pl) pl.material.opacity = 0.3 + Math.sin(G.time * 17) * 0.05 + Math.sin(G.time * 7.3) * 0.07;
   };
   G.updaters.push(up);
-  grp.userData.kill = () => { scene.remove(grp); G.updaters.splice(G.updaters.indexOf(up), 1); };
+  grp.userData.kill = () => { scene.remove(grp); if (pl) scene.remove(pl); G.updaters.splice(G.updaters.indexOf(up), 1); };
   return grp;
 }
 // soft additive glow (lamps, neon spill)

@@ -2,7 +2,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none
 #c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #ui{position:fixed;inset:0;pointer-events:none;color:#fff;overflow:hidden}
 #ui *{box-sizing:border-box}
-#vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(0,0,0,.34) 100%)}
 #hurt{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(255,0,0,0) 45%,rgba(200,0,0,.85) 100%);opacity:0;transition:opacity .35s}
 #top{position:absolute;top:5px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:20;font:700 10px monospace}
 #fps{background:rgba(0,0,0,.4);padding:2px 8px;border-radius:8px;color:#7f7}
@@ -38,16 +37,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none
 @keyframes bl{50%{opacity:.2}}
 #hint{position:absolute;left:50%;top:15%;transform:translateX(-50%);background:rgba(0,0,0,.6);padding:7px 16px;border-radius:20px;font-size:14px;font-weight:700;opacity:0;transition:opacity .3s;white-space:nowrap}
 #hint.on{opacity:1}
-#joy{position:absolute;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35);left:120px;top:calc(100% - 115px);opacity:.45;transition:opacity .2s}
+#joy{position:absolute;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.4);left:128px;top:calc(100% - 118px);opacity:.55;transition:opacity .2s}
 #joy.on{opacity:1}
 #joy.hide{opacity:0}
-#knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.6);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;background:rgba(255,255,255,.65);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#knob.max{background:#ffb627}
 #btns .b{position:absolute;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900;background:rgba(20,20,30,.45);border:2px solid rgba(255,255,255,.55);pointer-events:auto;transition:transform .08s, opacity .2s;text-shadow:0 1px 3px #000}
 #btns .b.dn{transform:scale(.88);background:rgba(255,182,39,.5)}
 #bPunch{width:92px;height:92px;right:calc(30px + env(safe-area-inset-right));bottom:26px;font-size:34px}
-#bAim{width:66px;height:66px;right:calc(138px + env(safe-area-inset-right));bottom:20px;opacity:0;pointer-events:none}
+#btns #bAim{width:66px;height:66px;right:calc(138px + env(safe-area-inset-right));bottom:20px;opacity:0;pointer-events:none}
 #btns #bAim.on{opacity:1;pointer-events:auto}
-#bAct{width:74px;height:74px;right:calc(124px + env(safe-area-inset-right));bottom:100px;background:rgba(40,170,100,.7);font-size:12px;letter-spacing:.5px;opacity:0;pointer-events:none}
+#btns #bAct{width:74px;height:74px;right:calc(124px + env(safe-area-inset-right));bottom:100px;background:rgba(40,170,100,.7);font-size:12px;letter-spacing:.5px;opacity:0;pointer-events:none}
 #btns #bAct.on{opacity:1;pointer-events:auto;box-shadow:0 0 16px rgba(80,255,150,.8)}
 #btns.off .b{opacity:0!important;pointer-events:none!important}
 #hotbar{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:5px;pointer-events:auto;z-index:4;transition:opacity .3s}

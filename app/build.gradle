@@ -3,7 +3,7 @@ def vc = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
 android {
   namespace 'com.sahil.game'
   compileSdk 34
-  defaultConfig { applicationId 'com.sahil.game'; minSdk 24; targetSdk 34; versionCode vc; versionName "0.4.${vc}" }
+  defaultConfig { applicationId 'com.sahil.game'; minSdk 24; targetSdk 34; versionCode vc; versionName "0.5.${vc}" }
   signingConfigs { sahil { storeFile file('sahil.jks'); storePassword 'sahil123'; keyAlias 'sahil'; keyPassword 'sahil123' } }
   buildTypes { release { signingConfig signingConfigs.sahil; minifyEnabled false } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }

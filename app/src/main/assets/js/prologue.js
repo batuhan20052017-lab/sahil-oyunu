@@ -6,6 +6,7 @@ import { Char, say, ui, camShot, camFollow, sitPose, brawlerAI, SFX, shake, skip
 import { POI, makeBeer, makeBat, makeGun, lightTorches, buildHighway } from './world.js';
 import { give, select, holster, showHotbar, shoot, inv, slotOf, GRIP } from './items.js';
 import * as FX from './fx.js';
+import { corleoneLook, beachgoerLook } from './toon.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const near = (c, p, r) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < r;
@@ -41,33 +42,31 @@ function gunAI(self, dt) {
   const a = Math.atan2(self.pos.x - t.pos.x, self.pos.z - t.pos.z);
   return { x: t.pos.x + Math.sin(a) * 9, z: t.pos.z + Math.cos(a) * 9, spd: self.walkSpeed * 1.6 };
 }
+let mobN = 0;
 function corleone(x, z, o = {}) {
-  const c = new Char('suit', { name: 'Corleone', team: 'enemy', hp: o.hp || 60, dmg: o.dmg || 9, tint: { Suit: o.col || pick([0x1d1d24, 0x2a2430, 0x23283a]), Tie: 0xa81c30 }, runSpeed: 4.5, scale: o.scale });
+  const c = new Char(o.look || corleoneLook(mobN++), { name: 'Corleone', team: 'enemy', hp: o.hp || 60, dmg: o.dmg || 9, runSpeed: 4.5 });
   c.ai = o.gun ? gunAI : brawlerAI;
   if (o.gun) { c.weapon = 'gun'; c.acc = o.acc || 0.3; attach(c, 'WristR', makeGun(), GRIP.gun.pos, GRIP.gun.rot); }
   else if (o.bat) { c.weapon = 'melee'; attach(c, 'WristR', makeBat(), GRIP.melee.pos, GRIP.melee.rot); }
   c.pos.set(x, 0, z); c.root.rotation.y = Math.PI; return c;
 }
-function walker(type, x0, x1, z, tint) {
-  const c = new Char(type, { team: 'npc', tint, walkSpeed: rand(1.3, 1.7) }); c.pos.set(rand(x0, x1), 0.14, z); let dir = Math.random() < 0.5 ? 1 : -1;
+function walker(x0, x1, z) {
+  const c = new Char(beachgoerLook(), { team: 'npc', walkSpeed: rand(1.3, 1.7) }); c.pos.set(rand(x0, x1), 0.14, z); let dir = Math.random() < 0.5 ? 1 : -1;
   c.ai = self => { if (self.pos.x > x1) dir = -1; if (self.pos.x < x0) dir = 1; return { x: self.pos.x + dir * 4, z, spd: self.walkSpeed }; }; return c;
 }
 
 export async function runPrologue() {
-  const P = G.player = new Char('casual2', { name: 'You', team: 'player', hp: 140, dmg: 16 });
+  const P = G.player = new Char('player', { name: 'You', team: 'player', hp: 140, dmg: 16 });
   // ---------- cast ----------
-  const sam = new Char('beach', { name: 'Uncle Sam', team: 'npc', tint: { Hair: 0xe2e2e2, Eyebrows: 0xd0d0d0 }, walkSpeed: 1.5, runSpeed: 5.2, hp: 150, dmg: 14 });
-  const sit = () => { sam.pos.set(POI.sam.x, -0.43, POI.sam.z - 0.1); sam.root.rotation.y = Math.PI; sam.pose = sitPose; sam.ghost = sam.fixedY = true; sam.play('Idle', 0); };
+  const sam = new Char('sam', { name: 'Uncle Sam', team: 'npc', walkSpeed: 1.5, runSpeed: 5.2, hp: 150, dmg: 14 });
+  const sit = () => { sam.pos.set(POI.sam.x, -0.4, POI.sam.z - 0.1); sam.root.rotation.y = Math.PI; sam.pose = sitPose; sam.ghost = sam.fixedY = true; sam.play('Idle', 0); };
   sit();
-  const hat = new THREE.Group(), wm = new THREE.MeshLambertMaterial({ color: 0xffffff });
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.02, 16), wm), crown = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.135, 0.25, 16), wm), band = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.138, 0.06, 16), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
-  crown.position.y = 0.125; band.position.y = 0.04; hat.add(brim, crown, band); hat.traverse(o => o.castShadow = true);
-  attach(sam, 'Head', hat, [0, 0.2, 0.01]); attach(sam, 'WristL', makeBeer(), [0.02, 0.07, 0.04]);
-  const tony = new Char('punk', { name: 'Tony', team: 'npc', hp: 110, dmg: 12 }); tony.pos.set(POI.tony.x, 0.3, POI.tony.z); tony.root.rotation.y = -2.3;
-  const mike = new Char('worker', { name: 'Big Mike', team: 'npc', scale: 1.12, hp: 170, dmg: 18 }); mike.pos.set(POI.mike.x, 0.3, POI.mike.z); mike.root.rotation.y = Math.PI / 2;
-  const rico = new Char('hoodie', { name: 'Rico', team: 'npc', hp: 110, dmg: 12 }); rico.pos.set(POI.rico.x, 0.4, POI.rico.z); rico.root.rotation.y = Math.PI;
-  const lola = new Char('girl', { name: 'Lola', team: 'npc' }); lola.pos.set(POI.gym.x - 2.2, 0.3, POI.gym.z + 1.2); lola.root.rotation.y = 2.4;
-  const extras = [walker('girl', -70, 90, 24.6, { White: 0xff8fb1 }), walker('hoodie', -90, 60, 23.6, { Purple: 0x2f9e6a }), walker('beach', -30, 110, 25.2, { Red_Dark: 0x2c6fd6 }), lola];
+  attach(sam, 'WristL', makeBeer(), [0.02, 0.08, 0.05]);
+  const tony = new Char('tony', { name: 'Tony', team: 'npc', hp: 110, dmg: 12 }); tony.pos.set(POI.tony.x, 0.3, POI.tony.z); tony.root.rotation.y = -2.3;
+  const mike = new Char('mike', { name: 'Big Mike', team: 'npc', hp: 170, dmg: 18 }); mike.pos.set(POI.mike.x, 0.3, POI.mike.z); mike.root.rotation.y = Math.PI / 2;
+  const rico = new Char('rico', { name: 'Rico', team: 'npc', hp: 110, dmg: 12 }); rico.pos.set(POI.rico.x, 0.4, POI.rico.z); rico.root.rotation.y = Math.PI;
+  const lola = new Char('lola', { name: 'Lola', team: 'npc' }); lola.pos.set(POI.gym.x - 2.2, 0.3, POI.gym.z + 1.2); lola.root.rotation.y = 2.4;
+  const extras = [walker(-70, 90, 24.6), walker(-90, 60, 23.6), walker(-30, 110, 25.2), lola];
   const crew = [tony, mike, rico];
   // gym life: Mike works the bag
   const bag = G.gymBag; let bagV = 0, bagA = 0, mikeBag = true;
@@ -178,7 +177,7 @@ export async function runPrologue() {
     camShot(V(sx0 - 9, 5, sz0 + 9), V(sx0 + 4, 2, sz0 - 12), 4.5);
     await wait(3.8);
     await ui.fade(1, 1);
-    setTOD('night', 0.01); G.clubGlow.intensity = 28; lightTorches();
+    setTOD('night', 0.01); lightTorches();
     for (const e of extras) e.remove();
     $('loc').style.color = '#ffcf6e'; ui.loc('THAT NIGHT...', 'CORLEONE BEACH CLUB', 2.6);
     const F = POI.fight, wx = F.x - 34;
@@ -213,7 +212,7 @@ export async function runPrologue() {
     // ============ 6. AMBUSH — WE LOSE ============
     await cine(true); ui.objective(null); G.slowmo = 1;
     for (const c of G.chars) { c.ai = null; c.goal = null; c.aiming = false; }
-    const boss = corleone(F.x, 13.5, { hp: 9999, col: 0xf2efe8, scale: 1.08 }); boss.ai = null; boss.name = 'Don Corleone'; boss.invuln = true;
+    const boss = corleone(F.x, 13.5, { hp: 9999, look: 'don' }); boss.ai = null; boss.name = 'Don Corleone'; boss.invuln = true;
     const gunners = [corleone(F.x - 9, 7.2, { gun: true }), corleone(F.x - 4, 7.6, { gun: true }), corleone(F.x + 4, 7.6, { gun: true }), corleone(F.x + 9, 7.2, { gun: true })];
     for (const g of gunners) { g.ai = null; g.invuln = true; g.face(P.pos.x, P.pos.z); }
     camShot(V(F.x - 1.5, 1.7, 5.2), V(F.x, 1.9, 11));
@@ -253,11 +252,11 @@ export async function runPrologue() {
   // ============ 8. HIGHWAY AT DAWN ============
   for (const c of G.chars.slice()) if (c !== P && c !== sam) c.remove();
   await cine(true); marker.hide(); holster();
-  setTOD('dawn', 0.01); SFX.waves(0.25); G.clubGlow.intensity = 0; FX.clearBlood();
+  setTOD('dawn', 0.01); SFX.waves(0.25); FX.clearBlood();
   const X0 = 700, hw = buildHighway(X0); G.clampPos = null;
   for (const c of [P, sam]) { c.ai = null; c.goal = null; c.dead = false; c.fixedY = c.ghost = true; c.root.visible = false; c.pos.set(X0, -5, 38); }
-  const car = G.carObj; G.carCol.hw = 0; let carX = X0 + 50; car.rotation.y = Math.PI / 2;
-  for (const sz of [-0.62, 0.62]) { const h = FX.glow(0, 0, 0, 0.55, 0xffe6a0); h.position.set(sz, 0.62, 2.15); car.add(h); }
+  const car = G.carObj; G.carCol.hw = 0; let carX = X0 + 50; car.rotation.y = -Math.PI / 2;
+  for (const sz of [-0.62, 0.62]) { const h = FX.glow(0, 0, 0, 0.55, 0xffe6a0); h.position.set(sz, 0.62, -2.15); car.add(h); }
   const off = { cur: V(4, 1.25, 6.5), to: V(4, 1.25, 6.5), look: V(0, 0.9, -2), lookTo: V(0, 0.9, -2) };
   G.updaters.push(dt => {
     carX += dt * 11; car.position.set(carX, 0.03 + Math.sin(G.time * 9) * 0.012, 35.9); hw.update(carX);

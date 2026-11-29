@@ -13,7 +13,7 @@ G.weaponAttack = weaponAttack; window.G = G; window.THREE = THREE;
 const M = n => 'models/' + n + '.glb';
 (async () => {
   await loadAssets({
-    casual2: M('Male_Casual_2'), beach: M('Male_Beach'), punk: M('Male_Punk'), worker: M('Male_Worker'), hoodie: M('Male_Casual_Hoodie'), suit: M('Male_Suit'), girl: M('Female_Casual'),
+    rig: M('Male_Casual_2'),
     palm1: M('Palm1'), palm2: M('Palm2'), palm3: M('Palm3'), palm4: M('Palm4'),
     bush1: M('N_Bush_1'), bush2: M('N_Bush_2'), plant1: M('N_Plant_1'), plant3: M('N_Plant_3'), plant4: M('N_Plant_4'), plant5: M('N_Plant_5'), flowers: M('N_Flowers'), grass: M('N_Grass'), rock1: M('N_Rock_1'), rock2: M('N_Rock_2'), rock3: M('N_Rock_3'),
     b1Sign: M('B_1Story_Sign'), b2Two: M('B_2Story_2'), b2Balcony: M('B_2Story_Balcony'), b2Columns: M('B_2Story_Columns'), b2Sign: M('B_2Story_Sign'), b2Stairs: M('B_2Story_Stairs'), b2Wide: M('B_2Story_Wide'), bWide2: M('B_2Story_Wide_2Doors'), b3Balcony: M('B_3Story_Balcony'), b3Small: M('B_3Story_Small'), b4Center: M('B_4Story_Center'), b6Stack: M('B_6Story_Stack'), b2Center: M('B_2Story_Center'),

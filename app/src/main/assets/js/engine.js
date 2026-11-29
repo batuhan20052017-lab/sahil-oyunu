@@ -1,7 +1,7 @@
 // Core gameplay engine: input, camera, characters, combat, AI, audio, HUD, main loop
 import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
-import * as SkeletonUtils from './lib/SkeletonUtils.js';
+import { buildToon, LOOKS } from './toon.js';
 import { G, $, clamp, damp, rand, angLerp, after, wait, vibrate, groundY } from './core.js';
 import { renderer, scene, camera, sun, env, frame, canvas, addRim, nextQuality } from './gfx.js';
 import * as FX from './fx.js';
@@ -60,44 +60,50 @@ export const SFX = (() => {
 export const input = { mx: 0, my: 0, sprint: false, camDX: 0, camDY: 0, touchingCam: false, lastCamTouch: -10, attack: false, attackHeld: false, act: false, aim: false, keys: {} };
 const joy = $('joy'), knob = $('knob');
 let joyId = null, joyCX = 0, joyCY = 0, camId = null, camLX = 0, camLY = 0;
-const JOY_R = 58;
-function joyHome() { joy.style.left = '120px'; joy.style.top = (innerHeight - 115) + 'px'; }
+const JOY_R = 62;
+function joyHome() { joyCX = 128 + (window.safeLeft || 0); joyCY = innerHeight - 118; joy.style.left = joyCX + 'px'; joy.style.top = joyCY + 'px'; }
 joyHome(); addEventListener('resize', joyHome);
 const isUI = el => el && el.closest && el.closest('.b,#skip,#menu,#dlg,#hotbar,#gfx');
+function joyMove(t) {
+  let dx = t.clientX - joyCX, dy = t.clientY - joyCY; const l = Math.hypot(dx, dy);
+  if (l > JOY_R) { dx *= JOY_R / l; dy *= JOY_R / l; }
+  knob.style.transform = `translate3d(${dx}px,${dy}px,0)`; input.mx = dx / JOY_R; input.my = dy / JOY_R;
+  knob.classList.toggle('max', l >= JOY_R * 0.86);
+}
+function camStart(t) { if (camId === null) { camId = t.identifier; camLX = t.clientX; camLY = t.clientY; input.touchingCam = true; } }
 addEventListener('touchstart', e => {
   SFX.init();
   for (const t of e.changedTouches) {
     if (isUI(t.target)) continue;
-    if (t.clientX < innerWidth * 0.42 && joyId === null && G.controls) { joyId = t.identifier; joyCX = t.clientX; joyCY = t.clientY; joy.style.left = joyCX + 'px'; joy.style.top = joyCY + 'px'; joy.classList.add('on'); }
-    else if (camId === null) { camId = t.identifier; camLX = t.clientX; camLY = t.clientY; input.touchingCam = true; }
+    // the stick is fixed: touches near it steer, every other touch (anywhere on screen) turns the camera
+    if (joyId === null && G.controls && Math.hypot(t.clientX - joyCX, t.clientY - joyCY) < JOY_R * 2.3) { joyId = t.identifier; joy.classList.add('on'); joyMove(t); }
+    else camStart(t);
   }
 }, { passive: false });
 addEventListener('touchmove', e => {
   e.preventDefault();
   for (const t of e.changedTouches) {
-    if (t.identifier === joyId) {
-      let dx = t.clientX - joyCX, dy = t.clientY - joyCY; const l = Math.hypot(dx, dy);
-      if (l > JOY_R) { joyCX += dx * (1 - JOY_R / l); joyCY += dy * (1 - JOY_R / l); dx *= JOY_R / l; dy *= JOY_R / l; joy.style.left = joyCX + 'px'; joy.style.top = joyCY + 'px'; }
-      knob.style.transform = `translate(${dx}px,${dy}px)`; input.mx = dx / JOY_R; input.my = dy / JOY_R;
-    } else if (t.identifier === camId) { input.camDX += t.clientX - camLX; input.camDY += t.clientY - camLY; camLX = t.clientX; camLY = t.clientY; input.lastCamTouch = G.time; }
+    if (t.identifier === joyId) joyMove(t);
+    else if (t.identifier === camId) { input.camDX += t.clientX - camLX; input.camDY += t.clientY - camLY; camLX = t.clientX; camLY = t.clientY; input.lastCamTouch = G.time; }
   }
 }, { passive: false });
 function tend(e) {
   for (const t of e.changedTouches) {
-    if (t.identifier === joyId) { joyId = null; input.mx = input.my = 0; knob.style.transform = ''; joy.classList.remove('on'); joyHome(); }
+    if (t.identifier === joyId) { joyId = null; input.mx = input.my = 0; knob.style.transform = ''; knob.classList.remove('max'); joy.classList.remove('on'); }
     if (t.identifier === camId) { camId = null; input.touchingCam = false; input.lastCamTouch = G.time; }
   }
 }
 addEventListener('touchend', tend); addEventListener('touchcancel', tend);
-export function holdBtn(el, onDown, onUp) {
-  el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); SFX.init(); el.classList.add('dn'); onDown && onDown(); }, { passive: false });
+// drag = true: a touch that starts on this button also turns the camera (hold fire and aim, like GTA)
+export function holdBtn(el, onDown, onUp, drag = false) {
+  el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); SFX.init(); el.classList.add('dn'); if (drag) camStart(e.changedTouches[0]); onDown && onDown(); }, { passive: false });
   const up = e => { e.preventDefault(); el.classList.remove('dn'); onUp && onUp(); };
   el.addEventListener('touchend', up); el.addEventListener('touchcancel', up);
   el.addEventListener('mousedown', () => { SFX.init(); onDown && onDown(); }); el.addEventListener('mouseup', () => onUp && onUp());
 }
-holdBtn($('bPunch'), () => { input.attack = true; input.attackHeld = true; }, () => input.attackHeld = false);
+holdBtn($('bPunch'), () => { input.attack = true; input.attackHeld = true; }, () => input.attackHeld = false, true);
 holdBtn($('bAct'), () => input.act = true);
-holdBtn($('bAim'), () => input.aim = true, () => input.aim = false);
+holdBtn($('bAim'), () => input.aim = true, () => input.aim = false, true);
 holdBtn($('gfx'), () => nextQuality());
 addEventListener('keydown', e => { input.keys[e.code] = true; SFX.init(); if (e.code === 'KeyJ' || e.code === 'Space') input.attack = true; if (e.code === 'KeyE') input.act = true; if (e.code === 'KeyQ') input.aim = true; });
 addEventListener('keyup', e => { input.keys[e.code] = false; if (e.code === 'KeyQ') input.aim = false; });
@@ -128,8 +134,8 @@ function updateCamera(dt) {
     cam.yaw -= input.camDX * 0.0062; cam.pitch = clamp(cam.pitch + input.camDY * 0.0042, -0.12, 1.1);
     if (pl.speed > 1.2 && G.time - input.lastCamTouch > 1.4 && !input.touchingCam && !pl.aiming) { cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI, 1 - Math.exp(-1.5 * dt)); cam.pitch = damp(cam.pitch, 0.28, 1.2, dt); }
     if (pl.aiming) cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI - 0.25, 1 - Math.exp(-6 * dt));
-    const want = pl.aiming ? 3.6 : pl.speed > 5.8 ? 6.2 : 5.4; cam.dist = damp(cam.dist, want, 3, dt);
-    if (pl.speed > 5.8) fov = 60; if (pl.aiming) fov = 48;
+    const want = pl.aiming ? 3.6 : pl.speed > 6.2 ? 6.2 : 5.4; cam.dist = damp(cam.dist, want, 3, dt);
+    if (pl.speed > 6.2) fov = 61; if (pl.aiming) fov = 48;
     _v.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
     _w.set(p.x, p.y + cam.height, p.z);
     if (pl.aiming) { _w.x += Math.cos(cam.yaw) * 0.55; _w.z -= Math.sin(cam.yaw) * 0.55; }
@@ -157,25 +163,16 @@ function updateCamera(dt) {
 const ONE_SHOTS = ['Punch_Left', 'Punch_Right', 'Kick_Right', 'Kick_Left', 'Roll', 'HitRecieve', 'HitRecieve_2', 'Death', 'Interact', 'Wave', 'Gun_Shoot', 'Sword_Slash', 'Idle_Gun_Shoot'];
 let uid = 0;
 export class Char {
-  constructor(type, opts = {}) {
-    const g = ASSETS[type];
-    this.root = new THREE.Group(); this.model = SkeletonUtils.clone(g.scene); this.model.scale.setScalar(opts.scale || 1);
-    this.bones = {}; this.mats = [];
-    this.model.traverse(o => {
-      if (o.isMesh) {
-        o.castShadow = true; o.frustumCulled = false; const src = o.material;
-        const m = addRim(new THREE.MeshLambertMaterial({ color: src.color.clone(), map: src.map || null }));
-        m.color.offsetHSL(0, 0.06, 0.02);
-        if (opts.tint && opts.tint[src.name] !== undefined) m.color.set(opts.tint[src.name]);
-        o.material = m; this.mats.push(m);
-      }
-      if (o.isBone) this.bones[o.name] = o;
-    });
+  // look: a key of LOOKS or a look object (see toon.js)
+  constructor(look, opts = {}) {
+    const L = typeof look === 'string' ? LOOKS[look] : look, rig = ASSETS.rig, t = buildToon(rig, L);
+    this.root = new THREE.Group(); this.model = t.model; this.model.scale.setScalar((L.height || 1) * (opts.scale || 1));
+    this.bones = t.bones; this.mats = [t.mat]; this.mesh = t.mesh;
     this.root.add(this.model); scene.add(this.root);
     this.mixer = new THREE.AnimationMixer(this.model); this.actions = {};
-    for (const clip of g.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
+    for (const clip of rig.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
     for (const n of ONE_SHOTS) { const a = this.actions[n]; if (a) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } }
-    this.uid = uid++; this.name = opts.name || type; this.team = opts.team || 'npc';
+    this.uid = uid++; this.name = opts.name || (typeof look === 'string' ? look : 'npc'); this.team = opts.team || 'npc';
     this.hp = this.maxHp = opts.hp || 100; this.dmg = opts.dmg || 12;
     this.speed = 0; this.vel = new THREE.Vector3(); this.locked = 0; this.cur = null; this.loco = null;
     this.radius = 0.38; this.dead = false; this.ai = opts.ai || null; this.attackCd = rand(0.4, 1.4);
@@ -250,6 +247,11 @@ export class Char {
     if (this.locked > 0 || this.dead) { const k = this.dead ? 3.2 : 6; this.vel.x = damp(this.vel.x, 0, k, dt); this.vel.z = damp(this.vel.z, 0, k, dt); }
     this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
     if (!this.fixedY) { const gy = groundY(this.pos.x, this.pos.z); this.pos.y = Math.abs(gy - this.pos.y) > 1.2 ? gy : damp(this.pos.y, gy, 16, dt); }
+    // LOD: characters far away or behind the camera are hidden and animate at a quarter rate
+    const cx = this.pos.x - camera.position.x, cz = this.pos.z - camera.position.z, d2 = cx * cx + cz * cz;
+    const hide = this !== G.player && !this.fixedY && (d2 > 3600 || (d2 > 36 && cx * G.camFx + cz * G.camFz < -0.35 * Math.sqrt(d2)));
+    if (hide !== this.hidden) { this.hidden = hide; this.root.visible = !hide; }
+    if (hide) { this.lodT = (this.lodT || 0) + dt; if ((this.lodN = ((this.lodN || 0) + 1) % 4)) return; dt = this.lodT; this.lodT = 0; }
     this.mixer.update(dt);
     if (this.pose) this.pose(this, dt);
   }
@@ -320,13 +322,13 @@ function updatePlayer(dt) {
   if (p.locked <= 0) {
     if (mv.m > 0.08) {
       const ang = Math.atan2(mv.x, mv.y) + cam.yaw;
-      const target = p.aiming ? 1.7 : mv.m < 0.5 ? 0.9 + mv.m * 2.2 : mv.m < 0.92 ? 4.8 : 6.9;
+      const target = p.aiming ? 1.7 : mv.m < 0.45 ? 0.9 + mv.m * 2.4 : mv.m < 0.86 ? 4.8 : 7.5;
       p.speed = damp(p.speed, target, target > 6 ? 4 : 7, dt);
       if (!p.aiming) p.root.rotation.y = angLerp(p.root.rotation.y, ang, 1 - Math.exp(-12 * dt));
       p.vel.x = damp(p.vel.x, Math.sin(ang) * p.speed, 12, dt); p.vel.z = damp(p.vel.z, Math.cos(ang) * p.speed, 12, dt);
     } else { p.speed = damp(p.speed, 0, 9, dt); p.vel.x = damp(p.vel.x, 0, 10, dt); p.vel.z = damp(p.vel.z, 0, 10, dt); }
     p.setLoco(p.speed);
-    if (p.speed > 1) { p.stepT -= dt * p.speed; if (p.stepT <= 0) { p.stepT = 2.3; SFX.step(); if (p.speed > 5.8 && p.pos.y < 0.1) FX.dust(p.pos.x, p.pos.y, p.pos.z, 2, 0.6); } }
+    if (p.speed > 1) { p.stepT -= dt * p.speed; if (p.stepT <= 0) { p.stepT = 2.3; SFX.step(); if (p.speed > 6.2 && p.pos.y < 0.1) FX.dust(p.pos.x, p.pos.y, p.pos.z, 2, 0.6); } }
   }
   comboT -= dt; if (comboT < 0) combo = 0;
   if ((input.attack || (input.attackHeld && p.weapon === 'gun')) && p.locked <= 0.1) playerAttack(p);
@@ -414,7 +416,7 @@ addEventListener('keydown', e => { if ((e.code === 'Enter' || e.code === 'KeyF')
 
 // compile every shader + upload character geometry while the loading screen is still up
 export function warmup() {
-  const d = new Char('suit', { team: 'npc' }); d.pos.set(0, -40, 0); d.fixedY = d.ghost = true;
+  const d = new Char('don', { team: 'npc' }); d.pos.set(0, -40, 0); d.fixedY = d.ghost = true;
   try { renderer.compile(scene, camera); } catch (e) { }
   setTimeout(() => d.remove(), 1500);
 }
@@ -435,6 +437,7 @@ export function start() {
     for (const c of G.chars) { if (c.ghost || c.fixedY) continue; collide(c); c.pos.x = clamp(c.pos.x, bounds.minX, bounds.maxX); c.pos.z = Math.min(c.pos.z, bounds.maxZ); if (G.clampPos) G.clampPos(c); else c.pos.z = Math.max(c.pos.z, bounds.minZ); }
     for (let i = G.updaters.length - 1; i >= 0; i--) { const u = G.updaters[i]; if (u) u(dt, raw); }
     updateCamera(raw);
+    camera.getWorldDirection(_v); G.camFx = _v.x; G.camFz = _v.z;
     const f = cam.look; sun.target.position.set(Math.round(f.x), 0, Math.round(f.z)); sun.position.copy(sun.target.position).addScaledVector(env.sunDir, 70);
     frame(raw);
   });
