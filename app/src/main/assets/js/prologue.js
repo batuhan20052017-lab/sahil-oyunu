@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { G, $, rand, pick, wait, until, after, vibrate } from './core.js';
 import { setTOD, scene } from './gfx.js';
-import { Char, say, ui, camShot, camFollow, sitPose, brawlerAI, SFX, shake, skipMode, hudHP, marker, attach } from './engine.js';
-import { POI, makeBeer, makeBat, makeGun, lightTorches, buildHighway } from './world.js';
+import { Char, say, ui, camShot, camFollow, sitPose, carPose, brawlerAI, SFX, shake, skipMode, hudHP, marker, attach } from './engine.js';
+import { POI, SEAT, makeBeer, makeBat, makeGun, lightTorches, buildHighway } from './world.js';
 import { give, select, holster, showHotbar, shoot, inv, slotOf, GRIP } from './items.js';
 import * as FX from './fx.js';
 import { corleoneLook, beachgoerLook } from './toon.js';
@@ -254,12 +254,15 @@ export async function runPrologue() {
   await cine(true); marker.hide(); holster();
   setTOD('dawn', 0.01); SFX.waves(0.25); FX.clearBlood();
   const X0 = 700, hw = buildHighway(X0); G.clampPos = null;
-  for (const c of [P, sam]) { c.ai = null; c.goal = null; c.dead = false; c.fixedY = c.ghost = true; c.root.visible = false; c.pos.set(X0, -5, 38); }
+  for (const c of [P, sam]) { c.ai = null; c.goal = null; c.dead = false; c.hang = null; c.air = false; c.fixedY = c.ghost = true; c.locked = 0; c.weapon = null; c.aiming = false; c.root.visible = true; c.hidden = false; c.pose = carPose; c.loco = null; c.vel.set(0, 0, 0); c.speed = 0; c.play('Idle', 0, 0.6); c.root.rotation.set(0, Math.PI / 2, 0); }
+  sam.driver = true;
   const car = G.carObj; G.carCol.hw = 0; let carX = X0 + 50; car.rotation.y = -Math.PI / 2;
   for (const sz of [-0.62, 0.62]) { const h = FX.glow(0, 0, 0, 0.55, 0xffe6a0); h.position.set(sz, 0.62, -2.15); car.add(h); }
   const off = { cur: V(4, 1.25, 6.5), to: V(4, 1.25, 6.5), look: V(0, 0.9, -2), lookTo: V(0, 0.9, -2) };
   G.updaters.push(dt => {
     carX += dt * 11; car.position.set(carX, 0.03 + Math.sin(G.time * 9) * 0.012, 35.9); hw.update(carX);
+    // driver sits on the left (far side from the usual camera), the kid rides shotgun
+    sam.pos.set(carX - SEAT.z - 0.02, car.position.y + SEAT.y - 0.8 * sam.height, 35.9 - SEAT.x); P.pos.set(carX - SEAT.z - 0.02, car.position.y + SEAT.y - 0.8 * P.height, 35.9 + SEAT.x);
     off.cur.lerp(off.to, 1 - Math.exp(-1.1 * dt)); off.look.lerp(off.lookTo, 1 - Math.exp(-1.1 * dt));
     camShot(V(carX + off.cur.x, off.cur.y, 35.9 + off.cur.z), V(carX + off.look.x, off.look.y, 35.9 + off.look.z));
     if (Math.random() < dt * 6) FX.dust(carX - 2.2, 0.05, 35.9 + rand(-0.7, 0.7), 1, 0.5);
@@ -268,7 +271,7 @@ export async function runPrologue() {
   await wait(0.3); await ui.fade(0, 2.2); await wait(1.8);
   await say('Uncle Sam', "...", { auto: 2 });
   await say('Uncle Sam', "Tony. Rico. Mike... thirty years I built that beach. Gone in one night.");
-  shot([8, 0.75, 2.8], [0, 0.85, 0]);
+  shot([5.6, 1.45, 2.3], [-0.2, 1.05, 0.1]);
   await say('Uncle Sam', "Tony would've wanted you to have these.");
   give('glasses'); ui.hint("🕶️ Tony's Shades added to inventory", 3);
   shot([-8.5, 2.6, 2.2], [6, 1.0, -3]);

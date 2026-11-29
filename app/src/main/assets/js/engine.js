@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { buildToon, LOOKS } from './toon.js';
-import { G, $, clamp, damp, rand, angLerp, after, wait, vibrate, groundY } from './core.js';
+import { G, $, clamp, damp, rand, angLerp, after, wait, vibrate, groundY, store } from './core.js';
 import { renderer, scene, camera, sun, env, frame, canvas, addRim, nextQuality } from './gfx.js';
 import * as FX from './fx.js';
 
@@ -60,8 +60,8 @@ export const SFX = (() => {
 export const input = { mx: 0, my: 0, sprint: false, camDX: 0, camDY: 0, touchingCam: false, lastCamTouch: -10, attack: false, attackHeld: false, act: false, aim: false, keys: {} };
 const joy = $('joy'), knob = $('knob');
 let joyId = null, joyCX = 0, joyCY = 0, camId = null, camLX = 0, camLY = 0;
-const JOY_R = 62;
-function joyHome() { joyCX = 128 + (window.safeLeft || 0); joyCY = innerHeight - 118; joy.style.left = joyCX + 'px'; joy.style.top = joyCY + 'px'; }
+const JOY_R = 54;
+function joyHome() { joyCX = 98; joyCY = innerHeight - 104; joy.style.left = joyCX + 'px'; joy.style.top = joyCY + 'px'; }
 joyHome(); addEventListener('resize', joyHome);
 const isUI = el => el && el.closest && el.closest('.b,#skip,#menu,#dlg,#hotbar,#gfx');
 function joyMove(t) {
@@ -103,9 +103,11 @@ export function holdBtn(el, onDown, onUp, drag = false) {
 }
 holdBtn($('bPunch'), () => { input.attack = true; input.attackHeld = true; }, () => input.attackHeld = false, true);
 holdBtn($('bAct'), () => input.act = true);
+holdBtn($('bJump'), () => input.jump = true, null, true);
+holdBtn($('bCam'), () => nextCamMode());
 holdBtn($('bAim'), () => input.aim = true, () => input.aim = false, true);
 holdBtn($('gfx'), () => nextQuality());
-addEventListener('keydown', e => { input.keys[e.code] = true; SFX.init(); if (e.code === 'KeyJ' || e.code === 'Space') input.attack = true; if (e.code === 'KeyE') input.act = true; if (e.code === 'KeyQ') input.aim = true; });
+addEventListener('keydown', e => { input.keys[e.code] = true; SFX.init(); if (e.code === 'KeyJ') input.attack = true; if (e.code === 'Space') input.jump = true; if (e.code === 'KeyV') nextCamMode(); if (e.code === 'KeyE') input.act = true; if (e.code === 'KeyQ') input.aim = true; });
 addEventListener('keyup', e => { input.keys[e.code] = false; if (e.code === 'KeyQ') input.aim = false; });
 let mDown = false; canvas.addEventListener('mousedown', e => { mDown = true; camLX = e.clientX; camLY = e.clientY; });
 addEventListener('mouseup', () => mDown = false);
@@ -120,27 +122,41 @@ function readMove() {
 // ---------------- camera rig ----------------
 export const cam = { yaw: 0, pitch: 0.3, dist: 5.4, height: 1.55, pos: new THREE.Vector3(0, 3, -6), look: new THREE.Vector3(), mode: 'follow', shake: 0, kick: 0, scripted: null, free: 5.4, fov: 55 };
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _d = new THREE.Vector3();
+// view presets the camera button cycles through; values blend smoothly
+export const CAM_MODES = [
+  { name: 'CLOSE', dist: 3.3, height: 1.62, pitch: 0.2, fov: 60 },
+  { name: 'MEDIUM', dist: 5.4, height: 1.55, pitch: 0.28, fov: 55 },
+  { name: 'FAR', dist: 9.5, height: 1.6, pitch: 0.44, fov: 52 },
+  { name: 'TOP-DOWN', dist: 19, height: 0.9, pitch: 1.0, fov: 34, fixed: Math.PI },
+];
+cam.modeIdx = clamp(+store.get('cam', 1) || 0, 0, CAM_MODES.length - 1); cam.h = CAM_MODES[cam.modeIdx].height; cam.dist = CAM_MODES[cam.modeIdx].dist; cam.pitch = CAM_MODES[cam.modeIdx].pitch;
+export function nextCamMode() { cam.modeIdx = (cam.modeIdx + 1) % CAM_MODES.length; store.set('cam', cam.modeIdx); cam.swap = 1.4; ui.hint('Camera: ' + CAM_MODES[cam.modeIdx].name, 1.4); SFX.ui(); }
 export function camShot(pos, look, dur = 0) {
   cam.mode = 'shot';
   if (dur <= 0 || G.skip) { cam.pos.copy(pos); cam.look.copy(look); cam.scripted = null; }
   else cam.scripted = { from: cam.pos.clone(), to: pos.clone(), lf: cam.look.clone(), lt: look.clone(), t: 0, dur };
 }
-export function camFollow(snap = false) { cam.mode = 'follow'; cam.scripted = null; if (snap && G.player) { cam.yaw = G.player.root.rotation.y + Math.PI; cam.pitch = 0.3; } }
+export function camFollow(snap = false) { cam.mode = 'follow'; cam.scripted = null; if (snap && G.player) { cam.yaw = G.player.root.rotation.y + Math.PI; cam.pitch = CAM_MODES[cam.modeIdx].pitch; } }
 export function shake(a) { cam.shake = Math.max(cam.shake, a); }
 function updateCamera(dt) {
   let fov = 55;
   if (cam.mode === 'follow' && G.player) {
-    const pl = G.player, p = pl.pos;
-    cam.yaw -= input.camDX * 0.0062; cam.pitch = clamp(cam.pitch + input.camDY * 0.0042, -0.12, 1.1);
-    if (pl.speed > 1.2 && G.time - input.lastCamTouch > 1.4 && !input.touchingCam && !pl.aiming) { cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI, 1 - Math.exp(-1.5 * dt)); cam.pitch = damp(cam.pitch, 0.28, 1.2, dt); }
-    if (pl.aiming) cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI - 0.25, 1 - Math.exp(-6 * dt));
-    const want = pl.aiming ? 3.6 : pl.speed > 6.2 ? 6.2 : 5.4; cam.dist = damp(cam.dist, want, 3, dt);
-    if (pl.speed > 6.2) fov = 61; if (pl.aiming) fov = 48;
+    const pl = G.player, p = pl.pos, M = CAM_MODES[cam.modeIdx], fixed = M.fixed !== undefined;
+    cam.swap = Math.max(0, (cam.swap || 0) - dt);
+    if (fixed) { cam.yaw = angLerp(cam.yaw, M.fixed, 1 - Math.exp(-2.6 * dt)); cam.pitch = damp(cam.pitch, M.pitch, 2.6, dt); }
+    else {
+      cam.yaw -= input.camDX * 0.0062; cam.pitch = clamp(cam.pitch + input.camDY * 0.0042, -0.12, 1.1);
+      if (cam.swap > 0) cam.pitch = damp(cam.pitch, M.pitch, 3, dt);
+      else if (pl.speed > 1.2 && G.time - input.lastCamTouch > 1.4 && !input.touchingCam && !pl.aiming) { cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI, 1 - Math.exp(-1.5 * dt)); cam.pitch = damp(cam.pitch, M.pitch, 1.2, dt); }
+      if (pl.aiming) cam.yaw = angLerp(cam.yaw, pl.root.rotation.y + Math.PI - 0.25, 1 - Math.exp(-6 * dt));
+    }
+    const aim = pl.aiming && !fixed, want = aim ? Math.min(M.dist, 3.6) : M.dist + (pl.speed > 6.2 && !fixed ? 0.8 : 0); cam.dist = damp(cam.dist, want, 2.6, dt); cam.h = damp(cam.h, M.height, 2.6, dt);
+    fov = M.fov + (pl.speed > 6.2 && !fixed ? 6 : 0); if (aim) fov = 48;
     _v.set(Math.sin(cam.yaw) * Math.cos(cam.pitch), Math.sin(cam.pitch), Math.cos(cam.yaw) * Math.cos(cam.pitch));
-    _w.set(p.x, p.y + cam.height, p.z);
-    if (pl.aiming) { _w.x += Math.cos(cam.yaw) * 0.55; _w.z -= Math.sin(cam.yaw) * 0.55; }
+    _w.set(p.x, p.y + cam.h, p.z);
+    if (aim) { _w.x += Math.cos(cam.yaw) * 0.55; _w.z -= Math.sin(cam.yaw) * 0.55; }
     let free = cam.dist;
-    for (let s = 0.4; s <= cam.dist; s += 0.25) {
+    if (!fixed) for (let s = 0.4; s <= cam.dist; s += 0.25) {
       const px = _w.x + _v.x * s, py = _w.y + _v.y * s, pz = _w.z + _v.z * s;
       if (py < 3.3 && G.colliders.some(k => !k.low && k.hw > 0.3 && Math.abs(px - k.x) < k.hw + 0.15 && Math.abs(pz - k.z) < k.hd + 0.15)) { free = Math.max(0.9, s - 0.3); break; }
     }
@@ -152,7 +168,7 @@ function updateCamera(dt) {
     cam.pos.lerpVectors(s.from, s.to, e); cam.look.lerpVectors(s.lf, s.lt, e); if (s.t >= 1) cam.scripted = null;
   }
   input.camDX = input.camDY = 0;
-  cam.fov = damp(cam.fov, fov, 5, dt); if (Math.abs(camera.fov - cam.fov) > 0.05) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
+  cam.fov = damp(cam.fov, fov, 3.5, dt); if (Math.abs(camera.fov - cam.fov) > 0.05) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
   camera.position.copy(cam.pos);
   if (cam.shake > 0) { camera.position.x += rand(-1, 1) * cam.shake; camera.position.y += rand(-1, 1) * cam.shake; cam.shake = Math.max(0, cam.shake - dt * 1.6); }
   camera.lookAt(cam.look);
@@ -167,7 +183,7 @@ export class Char {
   constructor(look, opts = {}) {
     const L = typeof look === 'string' ? LOOKS[look] : look, rig = ASSETS.rig, t = buildToon(rig, L);
     this.root = new THREE.Group(); this.model = t.model; this.model.scale.setScalar((L.height || 1) * (opts.scale || 1));
-    this.bones = t.bones; this.mats = [t.mat]; this.mesh = t.mesh;
+    this.bones = t.bones; this.footLocal = t.footLocal; this.mats = [t.mat]; this.mesh = t.mesh;
     this.root.add(this.model); scene.add(this.root);
     this.mixer = new THREE.AnimationMixer(this.model); this.actions = {};
     for (const clip of rig.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
@@ -177,7 +193,7 @@ export class Char {
     this.speed = 0; this.vel = new THREE.Vector3(); this.locked = 0; this.cur = null; this.loco = null;
     this.radius = 0.38; this.dead = false; this.ai = opts.ai || null; this.attackCd = rand(0.4, 1.4);
     this.walkSpeed = opts.walkSpeed || 1.7; this.runSpeed = opts.runSpeed || 4.6;
-    this.pose = null; this.target = null; this.goal = null; this.goalCb = null; this.weapon = null; this.iframes = 0; this.stepT = 0;
+    this.pose = null; this.target = null; this.goal = null; this.goalCb = null; this.weapon = null; this.iframes = 0; this.stepT = 0; this.air = false; this.vy = 0; this.height = (L.height || 1) * (opts.scale || 1);
     this.play('Idle', 0); this.mixer.update(rand(0, 2));
     G.chars.push(this);
   }
@@ -242,27 +258,63 @@ export class Char {
         this.speed = damp(this.speed, want.spd * clamp(l / 0.6, 0, 1), 8, dt);
         if (l > 0.05) { this.vel.x = damp(this.vel.x, dx / l * this.speed, 10, dt); this.vel.z = damp(this.vel.z, dz / l * this.speed, 10, dt); this.root.rotation.y = angLerp(this.root.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-10 * dt)); }
       } else { this.speed = damp(this.speed, 0, 10, dt); this.vel.x = damp(this.vel.x, 0, 8, dt); this.vel.z = damp(this.vel.z, 0, 8, dt); }
-      if (!this.pose) this.setLoco(this.speed);
+      if (!this.pose && !this.air) this.setLoco(this.speed);
     }
     if (this.locked > 0 || this.dead) { const k = this.dead ? 3.2 : 6; this.vel.x = damp(this.vel.x, 0, k, dt); this.vel.z = damp(this.vel.z, 0, k, dt); }
+    const ox = this.pos.x, oz = this.pos.z;
     this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt;
-    if (!this.fixedY) { const gy = groundY(this.pos.x, this.pos.z); this.pos.y = Math.abs(gy - this.pos.y) > 1.2 ? gy : damp(this.pos.y, gy, 16, dt); }
+    if (!this.fixedY) {
+      const lim = this.pos.y + (this.air ? 0.06 : 0.5); let gy = groundY(this.pos.x, this.pos.z);
+      if (gy > lim) { // a ledge too high to step onto acts as a wall (slide along it)
+        if (groundY(this.pos.x, oz) <= lim) this.pos.z = oz; else if (groundY(ox, this.pos.z) <= lim) this.pos.x = ox; else { this.pos.x = ox; this.pos.z = oz; }
+        gy = groundY(this.pos.x, this.pos.z); if (gy > lim) { this.pos.y = gy; this.air = false; this.vy = 0; }
+      }
+      if (this.air) {
+        this.vy -= 22 * dt; this.pos.y += this.vy * dt;
+        if (this.vy <= 0 && this.pos.y <= gy) { this.pos.y = gy; this.air = false; const v = this.vy; this.vy = 0; this.loco = null; if (this.onLand) this.onLand(v); }
+      } else if (gy < this.pos.y - 0.6) { this.air = true; this.vy = 0; this.loco = 'Air'; }
+      else this.pos.y = Math.abs(gy - this.pos.y) > 1.5 ? gy : damp(this.pos.y, gy, 16, dt);
+    }
     // LOD: characters far away or behind the camera are hidden and animate at a quarter rate
     const cx = this.pos.x - camera.position.x, cz = this.pos.z - camera.position.z, d2 = cx * cx + cz * cz;
     const hide = this !== G.player && !this.fixedY && (d2 > 3600 || (d2 > 36 && cx * G.camFx + cz * G.camFz < -0.35 * Math.sqrt(d2)));
     if (hide !== this.hidden) { this.hidden = hide; this.root.visible = !hide; }
     if (hide) { this.lodT = (this.lodT || 0) + dt; if ((this.lodN = ((this.lodN || 0) + 1) % 4)) return; dt = this.lodT; this.lodT = 0; }
+    const lean = this.air && !this.dead ? 0.24 : 0; if (Math.abs(this.model.rotation.x - lean) > 0.002) this.model.rotation.x = damp(this.model.rotation.x, lean, 9, dt);
     this.mixer.update(dt);
     if (this.pose) this.pose(this, dt);
   }
 }
-export function sitPose(c) { const b = c.bones; b.UpperLegL.rotateX(1.4); b.UpperLegR.rotateX(1.4); b.LowerLegL.rotateX(-1.4); b.LowerLegR.rotateX(-1.4); }
+const _fv = new THREE.Vector3(), _aq = new THREE.Quaternion(), _a1 = new THREE.Vector3(), _a2 = new THREE.Vector3(), _q0 = new THREE.Quaternion();
+// the rig's feet are IK bones parented to the root, so any pose that bends the legs has to carry them along
+export function snapFeet(c) {
+  for (const S of ['L', 'R']) { const ll = c.bones['LowerLeg' + S], f = c.bones['Foot' + S]; ll.updateWorldMatrix(true, false); _fv.copy(c.footLocal[S]).applyMatrix4(ll.matrixWorld); f.parent.worldToLocal(_fv); f.position.copy(_fv); }
+}
+// point a bone (towards its child) along a world-space direction; k blends from the animated pose
+export function aimBone(c, name, child, x, y, z, k = 1) {
+  const b = c.bones[name]; b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(_aq).invert();
+  _a2.set(x, y, z).normalize().applyQuaternion(_aq); _a1.copy(c.bones[child].position).normalize(); _q0.setFromUnitVectors(_a1, _a2); b.quaternion.slerp(_q0, k);
+}
+export function sitPose(c) { const b = c.bones; b.UpperLegL.rotateX(1.4); b.UpperLegR.rotateX(1.4); b.LowerLegL.rotateX(-1.4); b.LowerLegR.rotateX(-1.4); snapFeet(c); }
+// seated in a car: legs stretched under the dash; the driver holds the wheel
+export function carPose(c) {
+  const b = c.bones, fx = Math.sin(c.root.rotation.y), fz = Math.cos(c.root.rotation.y);
+  b.UpperLegL.rotateX(1.35); b.UpperLegR.rotateX(1.35); b.LowerLegL.rotateX(-0.55); b.LowerLegR.rotateX(-0.55); snapFeet(c);
+  if (c.driver) for (const [S, s] of [['L', 1], ['R', -1]]) { const w = Math.sin(G.time * 1.3) * 0.05 * s; aimBone(c, 'UpperArm' + S, 'LowerArm' + S, fx * 0.8 + fz * s * 0.12, -0.62 + w, fz * 0.8 - fx * s * 0.12); aimBone(c, 'LowerArm' + S, 'Wrist' + S, fx - fz * s * 0.22, 0.2 + w, fz + fx * s * 0.22); }
+}
+// hanging from a ledge: arms straight up to the edge, legs dangling; blends out while climbing
+export function hangPose(c) {
+  const h = c.hang, k = h ? 1 - (h.t || 0) : 1, fx = Math.sin(c.root.rotation.y), fz = Math.cos(c.root.rotation.y), b = c.bones;
+  for (const [S, s] of [['L', 1], ['R', -1]]) { aimBone(c, 'UpperArm' + S, 'LowerArm' + S, fx * 0.22 + fz * s * 0.1, 1, fz * 0.22 - fx * s * 0.1, k); aimBone(c, 'LowerArm' + S, 'Wrist' + S, fx * 0.12, 1, fz * 0.12, k); }
+  const sw = Math.sin(G.time * 2.2) * 0.06; b.UpperLegL.rotateX((0.3 + sw) * k); b.UpperLegR.rotateX((-0.12 - sw) * k); b.LowerLegL.rotateX(-0.5 * k); b.LowerLegR.rotateX(-0.25 * k); snapFeet(c);
+}
 // attach a prop to a bone (bones are unscaled, so props keep real-world units)
 export function attach(c, bone, obj, pos = [0, 0, 0], rot = [0, 0, 0]) { obj.position.set(...pos); obj.rotation.set(...rot); c.bones[bone].add(obj); return obj; }
 
 // ---------------- collisions ----------------
 function collide(c) {
   for (const k of G.colliders) {
+    if ((k.top !== undefined && c.pos.y > k.top - 0.45) || (k.bottom !== undefined && c.pos.y < k.bottom - 0.5)) continue;
     const dx = c.pos.x - k.x, dz = c.pos.z - k.z, ox = k.hw + c.radius - Math.abs(dx), oz = k.hd + c.radius - Math.abs(dz);
     if (ox > 0 && oz > 0) { if (ox < oz) c.pos.x += Math.sign(dx || 1) * ox; else c.pos.z += Math.sign(dz || 1) * oz; }
   }
@@ -315,8 +367,44 @@ function playerAttack(p) {
   p.oneShot(name, heavy ? 0.6 : 0.36, heavy ? 1.3 : 1.65, 0.06); combo++; comboT = 0.85; SFX.whoosh();
   after(heavy ? 0.22 : 0.12, () => strike(p, heavy ? p.dmg * 1.9 : p.dmg, heavy ? 1.75 : 1.5, { heavy, knock: heavy ? 8 : 3.5, bloodN: heavy ? 12 : 5 }));
 }
+function grab(p, top) {
+  // snap to the wall's axis, find the exact edge, then hang from it
+  let fx = Math.sin(p.root.rotation.y), fz = Math.cos(p.root.rotation.y); if (Math.abs(fx) > Math.abs(fz)) { fx = Math.sign(fx); fz = 0; } else { fz = Math.sign(fz); fx = 0; }
+  let d = 0; while (d < 1.2 && groundY(p.pos.x + fx * d, p.pos.z + fz * d) < top - 0.05) d += 0.04;
+  p.pos.x += fx * (d - 0.34); p.pos.z += fz * (d - 0.34); p.pos.y = top - 1.98 * p.height; p.root.rotation.y = Math.atan2(fx, fz);
+  p.hang = { top, fx, fz, t: 0 }; p.air = false; p.fixedY = true; p.vy = 0; p.vel.set(0, 0, 0); p.speed = 0; p.pose = hangPose; p.play('Idle', 0.1, 0.3); p.loco = null; SFX.step(); vibrate(15);
+  if (!G.hangHint) { G.hangHint = true; ui.hint('⤴ again to climb up · pull the stick back to drop', 3.5); }
+}
+function climb(p) {
+  const h = p.hang; if (!h || h.climbing) return; h.climbing = true; const y0 = p.pos.y, x0 = p.pos.x, z0 = p.pos.z; SFX.whoosh();
+  FX.tween(0.62, t => { const u = Math.min(1, t / 0.62), e = u * u * (3 - 2 * u), f = Math.max(0, (t - 0.5) / 0.5); h.t = e; p.pos.y = y0 + (h.top - y0) * e; p.pos.x = x0 + h.fx * 0.8 * f * f; p.pos.z = z0 + h.fz * 0.8 * f * f; },
+    () => { p.pos.y = h.top; p.hang = null; p.pose = null; p.fixedY = false; p.loco = null; });
+}
+function drop(p) { p.hang = null; p.pose = null; p.fixedY = false; p.air = true; p.vy = 0; p.loco = 'Air'; p.play('Run', 0.1, 0.4); }
+function jump(p) {
+  if (p.air || p.locked > 0.1 || p.fixedY || p.goal) return;
+  const fx = Math.sin(p.root.rotation.y), fz = Math.cos(p.root.rotation.y);
+  p.air = true; p.vy = 7.3; p.airT = 0; if (p.speed < 3.2) { p.vel.x += fx * 2.4; p.vel.z += fz * 2.4; }
+  p.play('Run', 0.08, 0.45); p.loco = 'Air'; SFX.whoosh();
+}
 function updatePlayer(dt) {
   const p = G.player; if (!p || p.dead) return;
+  if (!p.onLand) p.onLand = v => { SFX.step(); if (p.pos.y < 0.2) FX.dust(p.pos.x, p.pos.y, p.pos.z, v < -9 ? 6 : 3, 0.8); if (v < -11) { shake(0.08); p.speed *= 0.4; p.vel.multiplyScalar(0.4); } };
+  const jp = input.jump; input.jump = false;
+  if (p.hang) {
+    input.attack = false; const mv = readMove();
+    if (jp) climb(p);
+    else if (!p.hang.climbing && mv.m > 0.5) { const ang = Math.atan2(mv.x, mv.y) + cam.yaw; if (Math.sin(ang) * p.hang.fx + Math.cos(ang) * p.hang.fz < -0.45) drop(p); }
+    return;
+  }
+  if (jp && G.controls && !p.pose) jump(p);
+  if (p.air && G.controls && !p.goal) {
+    // some air control, and grab any ledge that is within reach in front of us
+    const mv = readMove(); p.airT = (p.airT || 0) + dt;
+    if (mv.m > 0.1) { const ang = Math.atan2(mv.x, mv.y) + cam.yaw, sp = Math.max(2.5, Math.hypot(p.vel.x, p.vel.z)); p.vel.x = damp(p.vel.x, Math.sin(ang) * sp, 2.5, dt); p.vel.z = damp(p.vel.z, Math.cos(ang) * sp, 2.5, dt); p.root.rotation.y = angLerp(p.root.rotation.y, ang, 1 - Math.exp(-6 * dt)); }
+    if (p.airT > 0.08 && p.vy < 6) { const fx = Math.sin(p.root.rotation.y), fz = Math.cos(p.root.rotation.y), top = Math.max(groundY(p.pos.x + fx * 0.5, p.pos.z + fz * 0.5), groundY(p.pos.x + fx * 0.8, p.pos.z + fz * 0.8)), rel = top - p.pos.y; if (rel > 0.8 * p.height && rel < 2.12 * p.height) grab(p, top); }
+    input.attack = false; return;
+  }
   if (p.goal || p.pose || !G.controls) { input.attack = false; if (!p.goal && !p.pose && p.locked <= 0 && !p.fixedY) { p.speed = damp(p.speed, 0, 9, dt); p.vel.x = damp(p.vel.x, 0, 10, dt); p.vel.z = damp(p.vel.z, 0, 10, dt); p.setLoco(p.speed); } return; }
   const mv = readMove();
   if (p.locked <= 0) {

@@ -347,7 +347,8 @@ function lifeguardTower(x, z) {
   bx(g, 0.04, 2.2, 0.04, 0xdddddd, 1.6, H + 2.9, 1.5); bx(g, 0.02, 0.4, 0.6, 0xff3b30, 1.6, H + 3.75, 1.2, 0, 0, 0, { double: true });
   put(g);
   const s = sign('LIFEGUARD', 1.9, 0.36, { bg: '#fff6e0', fg: '#e23d4f', font: 'bold 64px Trebuchet MS, sans-serif' }); s.position.set(x, H + 0.3, z - 0.57); s.rotation.y = Math.PI; scene.add(s);
-  addCollider(x, z, 1.5, 1.4).low = true;
+  solid(x, z, 1.8, 1.8, H + 0.06); for (let i = 0; i < 6; i++) addFloor(x, z - 1.8 - (i + 0.5) * 0.47, 0.55, 0.24, H - (i + 0.5) * 0.32 + 0.11);
+  const hut = addCollider(x, z + 0.55, 1.25, 1.05); hut.low = true; hut.bottom = H;
 }
 function roundTable(g, x, y, z, top = 0xf4f1e6) { cy(g, 0.5, 0.5, 0.05, top, x, y + 0.74, z, 16); cy(g, 0.04, 0.04, 0.72, 0x23262d, x, y + 0.37, z, 6); cy(g, 0.26, 0.28, 0.04, 0x23262d, x, y + 0.02, z, 12); sp(g, 0.06, 0xffc86e, x, y + 0.85, z, { glow: true }); }
 function corleoneClub(x, z) {
@@ -379,7 +380,7 @@ function corleoneClub(x, z) {
   for (const sx of [-12.6, 12.6]) { place('palm3', x + sx, 0.2, z + FZ - 1.0, { h: 7.5, sway: 1, tint: PALM }); place('plant4', x + sx * 0.52, 0.2, z + FZ - 0.7, { h: 1.0 }); }
   const s = sign('CORLEONE BEACH CLUB', 13, 1.5, { neon: '#ff4fd8', font: 'italic bold 46px Georgia, serif' }); s.position.set(x, 7.6, z + FZ - 0.25); s.rotation.y = Math.PI; scene.add(s);
   addFloor(x, z + FZ - 4.7, 13.5, 4.7, 0.2); addFloor(x, z + FZ - 9.85, 13.6, 0.5, 0.1);
-  addCollider(x, z, 12.6, 4.3); addCollider(x - 9.6, z + FZ - 0.75, 2.4, 0.5).low = true;
+  addCollider(x, z, 12.6, 4.3); solid(x - 9.6, z + FZ - 0.75, 2.4, 0.5, 1.32);
 }
 
 // ---------- town ----------
@@ -398,9 +399,38 @@ function town(x0, x1) {
   }
   for (let xx = x0 + 6, k = 0; xx < x1; xx += 27, k++) building(k % 2 ? 'b6Stack' : 'b4Center', xx, 60 + (k % 3) * 3, 12, k * 5 + 2, { cast: false });
 }
+// something you can climb: a platform (walls higher than a step block you; jump + grab to get up) with a collider that only acts from the ground
+function solid(x, z, hw, hd, top) { addFloor(x, z, hw, hd, top); const c = addCollider(x, z, hw, hd); c.low = true; c.top = top; return c; }
+function crates(x, z) {
+  place('crate', x, 0, z, { h: 1.0 }); place('crate', x + 1.02, 0, z + 0.05, { h: 1.0, ry: 0.06 }); place('crate', x + 1.0, 1.0, z + 0.04, { h: 0.95, ry: -0.1 }); place('crate', x + 0.2, 0, z + 1.04, { h: 0.7, ry: 0.3 });
+  solid(x, z, 0.5, 0.5, 1.0); solid(x + 1.01, z + 0.05, 0.5, 0.5, 1.95); solid(x + 0.2, z + 1.04, 0.36, 0.36, 0.7);
+}
 const CARS = [['normalCar', { Blue: 0x3fa7d6 }], ['taxi', {}], ['suv', { White: 0xf4f1e6 }], ['normalCar', { Blue: 0xff8fb1 }], ['sportsCar', { Orange: 0xffd23f, DarkOrange: 0xe0b020 }], ['suv', { White: 0x2b2b33 }], ['normalCar', { Blue: 0x7fd1ca }]];
+// chop the roof off a baked car (front = local -z) and fit an open cabin: tub, seats, dash, wheel, windshield
+export const SEAT = { y: 0.44, z: 0.14, x: 0.4 };
+function convertible(car) {
+  const BELT = 0.875;
+  for (const m of car.children) {
+    const g = m.geometry, P = g.attributes.position, keep = [];
+    for (let i = 0; i < P.count; i += 3) { const a = P.getY(i), b = P.getY(i + 1), c = P.getY(i + 2); if (Math.min(a, b, c) > BELT - 0.005) continue; keep.push(i); for (let j = 0; j < 3; j++) if (P.getY(i + j) > BELT) P.setY(i + j, BELT); }
+    const ng = new THREE.BufferGeometry();
+    for (const [name, at] of Object.entries(g.attributes)) { const n = at.itemSize, arr = new at.array.constructor(keep.length * 3 * n); keep.forEach((i, k) => arr.set(at.array.subarray(i * n, (i + 3) * n), k * 3 * n)); ng.setAttribute(name, new THREE.BufferAttribute(arr, n, at.normalized)); }
+    ng.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.6, 0), 3.2); g.dispose(); m.geometry = ng;
+  }
+  const g = new THREE.Group(), red = 0xd7263d, dark = 0x17171b, seat = 0xf4ead6, trim = 0xd9cdb4;
+  bx(g, 1.6, 0.08, 2.5, dark, 0, 0.33, 0.3); for (const s of [-1, 1]) bx(g, 0.07, 0.42, 1.72, trim, s * 0.795, 0.565, -0.04);
+  bx(g, 1.62, 0.5, 0.34, dark, 0, 0.63, -0.8); bx(g, 1.62, 0.04, 0.4, red, 0, 0.872, -0.83); bx(g, 0.5, 0.1, 0.08, 0x26262c, -SEAT.x, 0.8, -0.63, 0.5);
+  bx(g, 1.62, 0.5, 0.75, red, 0, 0.63, 1.2); bx(g, 1.62, 0.04, 0.82, red, 0, 0.872, 1.22); bx(g, 1.36, 0.1, 0.3, 0xe6d8b8, 0, 0.91, 0.98); bx(g, 1.3, 0.06, 0.2, 0xd4c4a0, 0, 0.98, 0.98);
+  bx(g, 0.2, 0.2, 1.3, dark, 0, 0.44, 0.1); cy(g, 0.018, 0.018, 0.2, 0xc8c8cc, 0, 0.62, -0.12, 6); sp(g, 0.04, 0x111114, 0, 0.73, -0.12);
+  for (const s of [-1, 1]) { bx(g, 0.6, 0.14, 0.58, seat, s * SEAT.x, SEAT.y - 0.07, SEAT.z); bx(g, 0.6, 0.66, 0.13, seat, s * SEAT.x, 0.76, SEAT.z + 0.36, -0.2); bx(g, 0.5, 0.04, 0.14, trim, s * SEAT.x, 0.78, SEAT.z + 0.37, -0.2); bx(g, 0.3, 0.17, 0.1, seat, s * SEAT.x, 1.17, SEAT.z + 0.45, -0.1); }
+  part(g, new THREE.TorusGeometry(0.165, 0.024, 6, 16), 0x111114, -SEAT.x, 0.93, -0.46, 0.45); cy(g, 0.02, 0.02, 0.3, 0x26262c, -SEAT.x, 0.87, -0.58, 6, 0.45 + Math.PI / 2);
+  for (const s of [-1, 1]) bx(g, 0.05, 0.6, 0.05, red, s * 0.78, 1.08, -0.72, 0.76); bx(g, 1.61, 0.05, 0.05, red, 0, 1.3, -0.515); bx(g, 1.56, 0.04, 0.04, 0xc8c8cc, 0, 0.885, -0.925);
+  car.add(bake(g));
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.58), new THREE.MeshBasicMaterial({ color: 0x9fd8e8, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+  glass.position.set(0, 1.085, -0.72); glass.rotation.x = 0.76 - Math.PI; car.add(glass);
+}
 function carModel(key, tint = {}, o = {}) { return model(key, { zup: true, len: key === 'suv' ? 4.7 : 4.4, ...o }); }
-function parkedCar(x, z, k, ry = Math.PI / 2) { const [key, tint] = CARS[k % CARS.length]; const g = carModel(key); g.position.set(x, 0.03, z); g.rotation.y = ry; B.add(g, { tint: { Windows: 0x1b2430, Grey: 0x2a2a2e, Black: 0x121214, Headlights: 0xfff2c0, TailLights: 0xd7263d, ...tint }, vib: 0.05 }); addCollider(x, z, 2.25, 1.0).low = true; }
+function parkedCar(x, z, k, ry = Math.PI / 2) { const [key, tint] = CARS[k % CARS.length]; const g = carModel(key); g.position.set(x, 0.03, z); g.rotation.y = ry; B.add(g, { tint: { Windows: 0x1b2430, Grey: 0x2a2a2e, Black: 0x121214, Headlights: 0xfff2c0, TailLights: 0xd7263d, ...tint }, vib: 0.05 }); const along = Math.abs(Math.sin(ry)) > 0.5; solid(x, z, along ? 2.15 : 0.9, along ? 0.9 : 2.15, 0.84); addFloor(x, z, along ? 0.95 : 0.8, along ? 0.8 : 0.95, 1.28); }
 function streetlight(x, z, pools) { place('streetlight', x, 0.16, z, { h: 5.2, glow: ['Light', 'Glass'], tint: { Green: 0x24443a, Light: 0xffe2a0, Glass: 0xfff2d0 } }); pools.push([x, z]); }
 function roadStrip(len, xc, parent = scene, withTown = true) {
   const add = m => { parent.add(m); return m; };
@@ -437,7 +467,7 @@ export function buildWorld() {
   scene.add(sandMesh(360, 35));
   roadStrip(360, 35);
   addFloor(35, 24.3, 180, 2.3, 0.14); addFloor(35, 32.2, 180, 1.2, 0.16); addFloor(35, 44.3, 180, 1.7, 0.16); addFloor(35, 21.85, 180, 0.2, 0.07);
-  shack(POI.shack.x, POI.shack.z); samSpot(POI.sam.x, POI.sam.z); gym(POI.gym.x, POI.gym.z); pier(POI.pier.x); lifeguardTower(POI.tower.x, POI.tower.z); corleoneClub(POI.club.x, POI.club.z);
+  shack(POI.shack.x, POI.shack.z); samSpot(POI.sam.x, POI.sam.z); gym(POI.gym.x, POI.gym.z); pier(POI.pier.x); lifeguardTower(POI.tower.x, POI.tower.z); crates(POI.tower.x + 5.5, POI.tower.z + 3); crates(POI.gym.x + 9.5, POI.gym.z + 4.5); crates(POI.shack.x + 5.2, POI.shack.z + 2.2); corleoneClub(POI.club.x, POI.club.z);
   town(-140, 205);
   // promenade: palms, lamps, benches, hedges
   const pools = [];
@@ -471,7 +501,8 @@ export function buildWorld() {
   const ship = bake(model('cruise', { len: 95 })); ship.position.set(-160, LEVEL - 1.5, -330); ship.rotation.y = Math.PI / 2; scene.add(ship); G.updaters.push(dt => { ship.position.x += dt * 1.2; });
   // Sam's car (dynamic)
   G.carObj = bake(carModel('sportsCar'), { tint: { Orange: 0xd7263d, DarkOrange: 0xa81c30, Windows: 0x1b2430, Grey: 0x2a2a2e, Black: 0x121214, Headlights: 0xfff2c0, TailLights: 0xff3b30 } }); G.carObj.children.forEach(m => m.castShadow = true);
-  G.carObj.position.set(POI.car.x, 0.03, POI.car.z); G.carObj.rotation.y = Math.PI / 2; scene.add(G.carObj); G.carCol = addCollider(POI.car.x, POI.car.z, 2.25, 1.0); G.carCol.low = true;
+  convertible(G.carObj); G.carObj.traverse(m => { if (m.isMesh && !m.material.transparent) m.castShadow = true; });
+  G.carObj.position.set(POI.car.x, 0.03, POI.car.z); G.carObj.rotation.y = Math.PI / 2; scene.add(G.carObj); G.carCol = solid(POI.car.x, POI.car.z, 2.15, 0.9, 0.84);
   // movement limits: the sea, except along the pier
   G.clampPos = c => { const p = G.pier; if (c.pos.z < bounds.minZ) { if (Math.abs(c.pos.x - p.x) < (c.pos.z < -20.8 ? 2.4 : 1.4) && c.pos.z > p.z1 - 0.3) { const hw = c.pos.z < -21 ? 2.2 : 1.1; c.pos.x = clamp(c.pos.x, p.x - hw, p.x + hw); c.pos.z = Math.max(c.pos.z, p.z1); } else c.pos.z = bounds.minZ; } };
 }

@@ -9,8 +9,22 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const C = h => (h && h.isColor ? h : new THREE.Color(h));
 const hex = c => '#' + new THREE.Color(c).getHexString();
 const X = V(1, 0, 0), WHITE = new THREE.Color(1, 1, 1), UVW = [0.75, 0.975]; // UVW = a plain white texel
-const SIDES = 12;
+const SIDES = 18;
 
+// Catmull-Rom between key rings (clamped so tapers never overshoot) -> smooth silhouettes instead of stacked cones
+function smoothRings(rings, n) {
+  if (n <= 1) return rings; const out = [], L = rings.length - 1;
+  const cr = (a, b, c, d, t) => { const v = 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t); return Math.min(Math.max(v, Math.min(b, c)), Math.max(b, c)); };
+  for (let i = 0; i < L; i++) {
+    const r0 = rings[Math.max(0, i - 1)], r1 = rings[i], r2 = rings[i + 1], r3 = rings[Math.min(L, i + 2)]; out.push(r1);
+    for (let k = 1; k < n; k++) {
+      const t = k / n, src = t < 0.5 ? r1 : r2, wm = {};
+      for (const [nm, w] of r1.w) wm[nm] = (wm[nm] || 0) + w * (1 - t); for (const [nm, w] of r2.w) wm[nm] = (wm[nm] || 0) + w * t;
+      out.push({ p: V(cr(r0.p.x, r1.p.x, r2.p.x, r3.p.x, t), cr(r0.p.y, r1.p.y, r2.p.y, r3.p.y, t), cr(r0.p.z, r1.p.z, r2.p.z, r3.p.z, t)), rx: cr(r0.rx, r1.rx, r2.rx, r3.rx, t), rz: cr(r0.rz, r1.rz, r2.rz, r3.rz, t), c: src.c, tex: src.tex, w: Object.entries(wm).sort((a, b) => b[1] - a[1]).slice(0, 4) });
+    }
+  }
+  out.push(rings[L]); return out;
+}
 class Builder {
   constructor(bi) { this.bi = bi; this.pos = []; this.nor = []; this.col = []; this.uv = []; this.si = []; this.sw = []; this.idx = []; }
   vert(p, n, c, u, v, w) {
@@ -19,8 +33,8 @@ class Builder {
     this.si.push(...si); this.sw.push(sw[0] / tot, sw[1] / tot, sw[2] / tot, sw[3] / tot); return i;
   }
   // rings: [{ p, rx, rz, c, w, tex, ny }]  — a lofted tube; tex rings take their colour from the right half of the texture
-  tube(rings, { ref = X, tan = null, capStart = false, capEnd = false, sides = SIDES, vRange = null } = {}) {
-    rings = rings.slice();
+  tube(rings, { ref = X, tan = null, capStart = false, capEnd = false, sides = SIDES, vRange = null, smooth = 1 } = {}) {
+    rings = smoothRings(rings.slice(), smooth);
     const tanAt = i => { if (tan) return tan; const a = rings[Math.max(0, i - 1)].p, b = rings[Math.min(rings.length - 1, i + 1)].p; return b.clone().sub(a).normalize(); };
     const cap = (r, t, dir) => [[0.42, 0.92], [0.76, 0.66], [0.94, 0.32], [1.0, 0.03]].map(([d, s]) => ({ ...r, p: r.p.clone().addScaledVector(t, dir * d * Math.min(r.rx, r.rz)), rx: r.rx * s, rz: r.rz * s, ny: dir * d * 0.9 }));
     if (capStart) rings.unshift(...cap(rings[0], tanAt(0), -1).reverse());
@@ -46,7 +60,11 @@ class Builder {
     for (let iy = 0; iy <= H; iy++) for (let ix = 0; ix <= W; ix++) {
       const th = th0 + thL * ix / W, ph = phi0 + (phi1 - (o.tilt || 0) * Math.sin(th) - phi0) * iy / H;
       n.set(Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th));
-      p.set(n.x * r.x, n.y * r.y, n.z * r.z); nn.set(n.x / r.x, n.y / r.y, n.z / r.z).normalize(); if (e) { p.applyEuler(e); nn.applyEuler(e); }
+      if (o.shape) { // boxier cross-section + jaw wider than the crown
+        const q = o.shape.e, sx = Math.sign(n.x) * Math.pow(Math.abs(n.x), q), sy = Math.sign(n.y) * Math.pow(Math.abs(n.y), o.shape.ey || q), sz = Math.sign(n.z) * Math.pow(Math.abs(n.z), q), jw = 1 - o.shape.jaw * n.y;
+        p.set(sx * r.x * jw, sy * r.y, sz * r.z * jw); nn.set(Math.sign(n.x) * Math.pow(Math.abs(n.x), 2 - q) / r.x, Math.sign(n.y) * Math.pow(Math.abs(n.y), 2 - q) / r.y + o.shape.jaw * 0.6, Math.sign(n.z) * Math.pow(Math.abs(n.z), 2 - q) / r.z).normalize();
+      } else { p.set(n.x * r.x, n.y * r.y, n.z * r.z); nn.set(n.x / r.x, n.y / r.y, n.z / r.z).normalize(); }
+      if (e) { p.applyEuler(e); nn.applyEuler(e); }
       p.add(c);
       if (o.face) { const f = n.z > 0.1, l = Math.hypot(n.x, n.y) || 1, k = f ? 1 : 0.992 / l; this.vert(p, nn, WHITE, 0.25 + n.x * k * 0.245, 0.5 + n.y * k * 0.49, w); }
       else this.vert(p, nn, color, UVW[0], UVW[1], w);
@@ -122,70 +140,76 @@ function makeTexture(L) {
 }
 
 // ---------------- geometry ----------------
+// Proportions follow the Schedule I look: big wide-jawed head sitting on a short thick neck stump, narrow sloped
+// shoulders, a soft pear-shaped torso with a belly, skinny arms, flared shorts, chunky feet.
 function buildGeometry(L, J, bi) {
-  const B = new Builder(bi), skin = C(L.skin), belly = L.belly || 0, bulk = L.bulk || 0, slim = L.slim || 0;
+  const B = new Builder(bi), skin = C(L.skin), belly = 0.25 + (L.belly || 0) * 0.85, bulk = L.bulk || 0, slim = L.slim || 0;
   const topC = L.top === 'none' ? skin : C(L.topColor !== undefined ? L.topColor : 0xffffff), botC = C(L.bottomColor !== undefined ? L.bottomColor : 0x2c6fd6), hairC = C(L.hairColor !== undefined ? L.hairColor : 0x2a1a12);
   const texTorso = L.top === 'none' || L.top === 'hawaii' || L.top === 'jacket' || !!L.print, sleeveTex = L.top === 'hawaii';
-  const sx = 1 - slim * 0.13, zc = J.Hips.z - 0.012;
-  // ---- torso ----
+  const sx = 1 - slim * 0.12, zc = J.Hips.z - 0.012, bare = L.top === 'none' || L.top === 'tank';
+  // ---- torso + neck stump (one continuous surface) ----
   const tr = (y, rx, rz, w, c, zo = 0, tex = false) => ({ p: V(0, y, zc + zo), rx: rx * sx, rz: rz * sx, w, c, tex });
-  const T = texTorso, hy = J.Hips.y;
+  const T = texTorso, hy = J.Hips.y, neckTop = J.Neck.y + 0.04;
   B.tube([
-    tr(hy - 0.075, 0.03, 0.03, [['Hips', 1]], botC), tr(hy - 0.062, 0.11, 0.09, [['Hips', 1]], botC), tr(hy - 0.02, 0.166, 0.125, [['Hips', 1]], botC), tr(hy + 0.035, 0.17 + belly * 0.02, 0.13 + belly * 0.03, [['Hips', 1]], botC, belly * 0.01),
-    tr(hy + 0.04, 0.166 + belly * 0.03, 0.128 + belly * 0.05, [['Hips', 0.7], ['Abdomen', 0.3]], topC, belly * 0.02, T),
-    tr(J.Abdomen.y + 0.035, 0.158 + belly * 0.075, 0.122 + belly * 0.14, [['Abdomen', 1]], topC, belly * 0.065, T),
-    tr(J.Torso.y, 0.163 + bulk * 0.03 + belly * 0.045, 0.125 + belly * 0.09 + bulk * 0.01, [['Abdomen', 0.4], ['Torso', 0.6]], topC, belly * 0.04, T),
-    tr(J.Torso.y + 0.14, 0.184 + bulk * 0.05, 0.13 + bulk * 0.03, [['Torso', 0.6], ['Chest', 0.4]], topC, 0.004, T),
-    tr(J.Chest.y + 0.025, 0.19 + bulk * 0.055, 0.124 + bulk * 0.025, [['Chest', 1]], topC, 0, T),
-    tr(J.Chest.y + 0.095, 0.15 + bulk * 0.045, 0.1 + bulk * 0.01, [['Chest', 1]], L.top === 'tank' ? topC : topC, 0, T),
-    tr(J.Neck.y + 0.004, 0.072, 0.066, [['Chest', 0.5], ['Neck', 0.5]], L.top === 'none' || L.top === 'tank' ? skin : topC),
-  ], { vRange: [hy - 0.03, J.Neck.y] });
-  B.tube([{ p: V(0, J.Neck.y - 0.01, J.Neck.z), rx: 0.058, rz: 0.058, c: skin, w: [['Neck', 1]] }, { p: V(0, J.Head.y + 0.05, J.Head.z), rx: 0.055, rz: 0.055, c: skin, w: [['Head', 1]] }]);
-  // ---- arms ----
+    tr(hy - 0.085, 0.03, 0.03, [['Hips', 1]], botC), tr(hy - 0.06, 0.12, 0.1, [['Hips', 1]], botC), tr(hy - 0.01, 0.174, 0.134, [['Hips', 1]], botC),
+    tr(hy + 0.035, 0.178 + belly * 0.012, 0.14 + belly * 0.02, [['Hips', 1]], botC, belly * 0.008),
+    tr(hy + 0.0365, 0.177 + belly * 0.013, 0.139 + belly * 0.022, [['Hips', 0.85], ['Abdomen', 0.15]], topC, belly * 0.009, T),
+    tr(hy + 0.06, 0.174 + belly * 0.025, 0.137 + belly * 0.045, [['Hips', 0.6], ['Abdomen', 0.4]], topC, belly * 0.02, T),
+    tr(J.Abdomen.y + 0.03, 0.17 + belly * 0.06, 0.134 + belly * 0.125, [['Abdomen', 1]], topC, belly * 0.06, T),
+    tr(J.Torso.y, 0.164 + belly * 0.035 + bulk * 0.03, 0.13 + belly * 0.075 + bulk * 0.01, [['Abdomen', 0.4], ['Torso', 0.6]], topC, belly * 0.034, T),
+    tr(J.Torso.y + 0.13, 0.16 + bulk * 0.055, 0.122 + bulk * 0.03, [['Torso', 0.6], ['Chest', 0.4]], topC, 0.003, T),
+    tr(J.Chest.y + 0.02, 0.15 + bulk * 0.06, 0.112 + bulk * 0.022, [['Chest', 1]], topC, 0, T),
+    tr(J.Chest.y + 0.075, 0.122 + bulk * 0.045, 0.1 + bulk * 0.01, [['Chest', 1]], topC, 0, T),
+    ...(L.top === 'tank' ? [tr(J.Chest.y + 0.0765, 0.1215 + bulk * 0.045, 0.0995 + bulk * 0.01, [['Chest', 1]], skin)] : []),
+    tr(J.Neck.y - 0.012, 0.102 + bulk * 0.02, 0.094, [['Chest', 0.6], ['Neck', 0.4]], L.top === 'tank' ? skin : topC, 0, T),
+    ...(L.top === 'none' ? [] : [tr(J.Neck.y - 0.0105, 0.1015 + bulk * 0.02, 0.0935, [['Chest', 0.6], ['Neck', 0.4]], skin)]),
+    tr(neckTop, 0.088 + bulk * 0.012, 0.086, [['Neck', 0.4], ['Head', 0.6]], skin, 0, L.top === 'none'),
+  ], { vRange: [hy - 0.03, neckTop + 0.012], smooth: 3 });
+  // ---- arms: skinny, small round shoulders ----
   for (const S of ['L', 'R']) {
     const sh = J['UpperArm' + S], el = J['LowerArm' + S], wr = J['Wrist' + S], ua = 'UpperArm' + S, la = 'LowerArm' + S, at = (a, b, t) => a.clone().lerp(b, t);
-    const sleeve = L.top === 'tee' || L.top === 'hawaii' ? 0.6 : L.top === 'jacket' || L.top === 'long' ? 9 : 0, k = 1 - slim * 0.12;
-    const R = (p, r, w, covered) => ({ p, rx: (r + (covered ? 0.011 : 0)) * k, rz: (r + (covered ? 0.011 : 0)) * k, w, c: covered ? topC : skin, tex: covered && sleeveTex });
-    const rs = [R(at(sh, el, 0.0), 0.066 + bulk * 0.03, [[ua, 1]], sleeve > 0), R(at(sh, el, 0.45), 0.06 + bulk * 0.034, [[ua, 1]], sleeve > 0.45)];
-    if (sleeve > 0 && sleeve < 1) rs.push(R(at(sh, el, sleeve), 0.06 + bulk * 0.03, [[ua, 1]], true), R(at(sh, el, sleeve + 0.01), 0.056 + bulk * 0.026, [[ua, 1]], false));
-    rs.push(R(at(sh, el, 1), 0.05 + bulk * 0.014, [[ua, 0.5], [la, 0.5]], sleeve > 1), R(at(el, wr, 0.35), 0.051 + bulk * 0.018, [[la, 1]], sleeve > 1), R(at(el, wr, 0.97), 0.04 + bulk * 0.006, [[la, 1]], sleeve > 1));
-    B.tube(rs, { ref: V(0, 0, 1), capStart: true });
+    const sleeve = L.top === 'tee' || L.top === 'hawaii' ? 0.6 : L.top === 'jacket' || L.top === 'long' ? 9 : 0, k = 1 - slim * 0.1;
+    const R = (p, r, w, covered, extra = 0.012) => ({ p, rx: (r + (covered ? extra : 0)) * k, rz: (r + (covered ? extra : 0)) * k, w, c: covered ? topC : skin, tex: covered && sleeveTex });
+    const rs = [R(at(sh, el, 0.0), 0.052 + bulk * 0.03, [[ua, 1]], sleeve > 0), R(at(sh, el, 0.45), 0.046 + bulk * 0.036, [[ua, 1]], sleeve > 0.45)];
+    if (sleeve > 0 && sleeve < 1) rs.push(R(at(sh, el, sleeve), 0.045 + bulk * 0.03, [[ua, 1]], true, 0.02), R(at(sh, el, sleeve + 0.01), 0.044 + bulk * 0.028, [[ua, 1]], false));
+    rs.push(R(at(sh, el, 1), 0.041 + bulk * 0.015, [[ua, 0.5], [la, 0.5]], sleeve > 1), R(at(el, wr, 0.35), 0.042 + bulk * 0.02, [[la, 1]], sleeve > 1), R(at(el, wr, 0.97), 0.035 + bulk * 0.006, [[la, 1]], sleeve > 1));
+    B.tube(rs, { ref: V(0, 0, 1), capStart: true, sides: 12, smooth: 2 });
     const dir = wr.clone().sub(el).normalize();
-    B.ellipsoid(wr.clone().addScaledVector(dir, 0.068), V(0.074, 0.036, 0.056), [['Wrist' + S, 1]], skin, { W: 10, H: 7 });
+    B.ellipsoid(wr.clone().addScaledVector(dir, 0.058), V(0.064, 0.034, 0.05), [['Wrist' + S, 1]], skin, { W: 12, H: 8 });
   }
-  // ---- legs ----
+  // ---- legs: flared shorts ("skirt"), thin shins ----
   for (const S of ['L', 'R']) {
-    const hip = J['UpperLeg' + S], knee = J['LowerLeg' + S], foot = J['Foot' + S], ank = V(foot.x, 0.095, foot.z), ul = 'UpperLeg' + S, ll = 'LowerLeg' + S, at = (a, b, t) => a.clone().lerp(b, t);
-    const cover = L.bottom === 'pants' ? 9 : L.bottom === 'shorts' ? 0.88 : 0.58, k = 1 - slim * 0.1;
-    const R = (p, r, w, cov) => ({ p, rx: (r + (cov ? 0.013 : 0)) * k, rz: (r + (cov ? 0.013 : 0)) * k, w, c: cov ? botC : skin });
-    const rs = [R(at(hip, knee, -0.04), 0.097, [[ul, 1]], true), R(at(hip, knee, 0.4), 0.088 + bulk * 0.012, [[ul, 1]], true)];
-    if (cover < 1) rs.push(R(at(hip, knee, cover), 0.08 + bulk * 0.01, [[ul, 1]], true), R(at(hip, knee, cover + 0.012), 0.074 + bulk * 0.01, [[ul, 1]], false));
-    rs.push(R(at(hip, knee, 1), 0.064 + bulk * 0.006, [[ul, 0.5], [ll, 0.5]], cover > 1), R(at(knee, ank, 0.32), 0.067 + bulk * 0.01, [[ll, 1]], cover > 1), R(at(knee, ank, 1), 0.044, [[ll, 1]], cover > 1));
-    B.tube(rs, { ref: X, capStart: true, capEnd: true });
-    const fw = [['Foot' + S, 1]], fc = V(foot.x, 0.052, foot.z + 0.075), shoe = L.shoes || 'sandals', sc = C(L.shoeColor !== undefined ? L.shoeColor : 0x7a4a2a);
-    if (shoe === 'sandals') { B.ellipsoid(fc, V(0.054, 0.042, 0.125), fw, skin, { W: 10, H: 6 }); B.ellipsoid(V(fc.x, 0.02, fc.z), V(0.064, 0.021, 0.142), fw, sc, { W: 10, H: 5 }); B.ellipsoid(V(fc.x, 0.062, fc.z + 0.03), V(0.06, 0.032, 0.028), fw, sc, { W: 8, H: 5 }); }
-    else if (shoe === 'bare') B.ellipsoid(fc, V(0.055, 0.045, 0.128), fw, skin, { W: 10, H: 6 });
-    else { B.ellipsoid(V(fc.x, 0.062, fc.z), V(0.062, 0.058, 0.138), fw, sc, { W: 10, H: 6 }); B.ellipsoid(V(fc.x, 0.022, fc.z), V(0.066, 0.024, 0.146), fw, C(shoe === 'sneakers' ? 0xf4f4f4 : 0x15151a), { W: 10, H: 5 }); }
+    const hip = J['UpperLeg' + S], knee = J['LowerLeg' + S], foot = J['Foot' + S], ank = V(foot.x, 0.1, foot.z), ul = 'UpperLeg' + S, ll = 'LowerLeg' + S, at = (a, b, t) => a.clone().lerp(b, t);
+    const cover = L.bottom === 'pants' ? 9 : L.bottom === 'shorts' ? 0.86 : 0.55, k = 1 - slim * 0.08, pants = cover > 1;
+    const R = (p, r, w, cov, extra = 0.013) => ({ p, rx: (r + (cov ? extra : 0)) * k, rz: (r + (cov ? extra : 0)) * k, w, c: cov ? botC : skin });
+    const rs = [R(at(hip, knee, -0.04), 0.094, [[ul, 1]], true), R(at(hip, knee, 0.4), 0.082 + bulk * 0.012, [[ul, 1]], true, pants ? 0.013 : 0.022)];
+    if (!pants) rs.push(R(at(hip, knee, cover), 0.072 + bulk * 0.01, [[ul, 1]], true, 0.036), R(at(hip, knee, cover + 0.012), 0.07 + bulk * 0.01, [[ul, 1]], false));
+    rs.push(R(at(hip, knee, 1), 0.06 + bulk * 0.006, [[ul, 0.5], [ll, 0.5]], pants), R(at(knee, ank, 0.32), 0.061 + bulk * 0.01, [[ll, 1]], pants), R(at(knee, ank, 1), 0.046, [[ll, 1]], pants, 0.02));
+    B.tube(rs, { ref: X, capStart: true, capEnd: true, sides: 14, smooth: 2 });
+    const fw = [['Foot' + S, 1]], fc = V(foot.x, 0.055, foot.z + 0.08), shoe = L.shoes || 'sandals', sc = C(L.shoeColor !== undefined ? L.shoeColor : 0x7a4a2a);
+    if (shoe === 'sandals') { B.ellipsoid(fc, V(0.058, 0.044, 0.132), fw, skin, { W: 12, H: 7 }); B.ellipsoid(V(fc.x, 0.02, fc.z), V(0.068, 0.022, 0.15), fw, sc, { W: 12, H: 5 }); B.ellipsoid(V(fc.x, 0.066, fc.z + 0.03), V(0.064, 0.034, 0.03), fw, sc, { W: 10, H: 5 }); }
+    else if (shoe === 'bare') B.ellipsoid(fc, V(0.06, 0.047, 0.135), fw, skin, { W: 12, H: 7 });
+    else { B.ellipsoid(V(fc.x, 0.068, fc.z), V(0.068, 0.064, 0.15), fw, sc, { W: 12, H: 7 }); B.ellipsoid(V(fc.x, 0.024, fc.z), V(0.072, 0.026, 0.158), fw, C(shoe === 'sneakers' ? 0xf4f4f4 : 0x15151a), { W: 12, H: 5 }); }
   }
-  // ---- head ----
-  const hw = [['Head', 1]], hs = L.headSize || 1, hr = V(0.182 * hs, 0.212 * hs, 0.188 * hs), hc = V(0, J.Head.y + 0.03 + hr.y * 0.86, J.Head.z + 0.012);
-  B.ellipsoid(hc, hr, hw, WHITE, { face: true, W: 18, H: 12 });
-  for (const s of [-1, 1]) B.ellipsoid(V(s * hr.x * 0.98, hc.y - 0.012, hc.z - 0.01), V(0.028, 0.048, 0.034), hw, skin, { W: 6, H: 5 });
-  const hair = L.hair || 'short', cap = (scale, phiMax, tilt, col, dy = 0.004, theta) => B.ellipsoid(V(hc.x, hc.y + dy, hc.z - 0.004), V(hr.x * scale, hr.y * scale, hr.z * scale), hw, col, { phi: [0, phiMax], tilt, theta, W: 18, H: 7 });
-  if (hair === 'short' || hair === 'pomp' || hair === 'ponytail' || hair === 'bob') cap(1.055, hair === 'bob' ? 0.64 * Math.PI : 0.52 * Math.PI, hair === 'bob' ? 0.75 : 0.62, hairC);
-  if (hair === 'pomp') B.ellipsoid(V(0, hc.y + hr.y * 0.86, hc.z + hr.z * 0.5), V(0.13 * hs, 0.075 * hs, 0.12 * hs), hw, hairC, { W: 10, H: 6 });
-  if (hair === 'ponytail') { B.ellipsoid(V(0, hc.y + 0.02, hc.z - hr.z * 1.22), V(0.06, 0.07, 0.06), hw, hairC, { W: 8, H: 6 }); B.ellipsoid(V(0, hc.y - 0.11, hc.z - hr.z * 1.3), V(0.055, 0.14, 0.055), hw, hairC, { W: 8, H: 6 }); }
-  if (hair === 'mohawk') for (let i = 0; i < 6; i++) { const a = 0.75 - i * 0.37; B.ellipsoid(V(0, hc.y + Math.cos(a) * (hr.y + 0.035), hc.z + Math.sin(a) * (hr.z + 0.035)), V(0.03, 0.085, 0.06), hw, hairC, { rot: [a, 0, 0], W: 6, H: 5 }); }
-  if (hair === 'old') B.ellipsoid(V(hc.x, hc.y - 0.01, hc.z - 0.006), V(hr.x * 1.05, hr.y * 1.05, hr.z * 1.05), hw, hairC, { phi: [0.3 * Math.PI, 0.64 * Math.PI], theta: [0.86 * Math.PI, 1.28 * Math.PI], W: 12, H: 5 });
+  // ---- head: big, slightly boxy, jaw as wide as the crown; sits right on the neck stump ----
+  const hw = [['Head', 1]], hs = (L.headSize || 1) * 1.06, hr = V(0.198 * hs, 0.222 * hs, 0.2 * hs), shape = { e: 0.82, ey: 0.9, jaw: 0.055 }, hc = V(0, neckTop - 0.035 + hr.y * 0.93, J.Head.z + 0.014);
+  B.ellipsoid(hc, hr, hw, WHITE, { face: true, W: 26, H: 16, shape });
+  for (const s of [-1, 1]) B.ellipsoid(V(s * hr.x * 1.02, hc.y - 0.02, hc.z - 0.012), V(0.028, 0.05, 0.036), hw, skin, { W: 8, H: 6 });
+  const hair = L.hair || 'short', cap = (scale, phiMax, tilt, col, dy = 0.004, theta) => B.ellipsoid(V(hc.x, hc.y + dy, hc.z - 0.004), V(hr.x * scale, hr.y * scale, hr.z * scale), hw, col, { phi: [0, phiMax], tilt, theta, W: 26, H: 9, shape });
+  if (hair === 'short' || hair === 'pomp' || hair === 'ponytail' || hair === 'bob') cap(1.05, hair === 'bob' ? 0.64 * Math.PI : 0.5 * Math.PI, hair === 'bob' ? 0.75 : 0.6, hairC);
+  if (hair === 'pomp') B.ellipsoid(V(0, hc.y + hr.y * 0.84, hc.z + hr.z * 0.5), V(0.14 * hs, 0.078 * hs, 0.125 * hs), hw, hairC, { W: 12, H: 8 });
+  if (hair === 'ponytail') { B.ellipsoid(V(0, hc.y + 0.02, hc.z - hr.z * 1.2), V(0.062, 0.072, 0.062), hw, hairC, { W: 10, H: 7 }); B.ellipsoid(V(0, hc.y - 0.12, hc.z - hr.z * 1.28), V(0.056, 0.15, 0.056), hw, hairC, { W: 10, H: 8 }); }
+  if (hair === 'mohawk') for (let i = 0; i < 6; i++) { const a = 0.75 - i * 0.37; B.ellipsoid(V(0, hc.y + Math.cos(a) * (hr.y + 0.03), hc.z + Math.sin(a) * (hr.z + 0.03)), V(0.032, 0.09, 0.064), hw, hairC, { rot: [a, 0, 0], W: 8, H: 6 }); }
+  if (hair === 'old') cap(1.05, 0.66 * Math.PI, 0, hairC, -0.006, [0.86 * Math.PI, 1.28 * Math.PI]);
   // ---- hats ----
   const hat = L.hat, hatC = C(L.hatColor !== undefined ? L.hatColor : 0x4f7d2a), up = V(0, 1, 0), ring = (y, r, c, ny = 0) => ({ p: V(0, y, hc.z - 0.004), rx: r, rz: r * (hr.z / hr.x), c, w: hw, ny });
-  if (hat === 'bucket') { const y0 = hc.y + hr.y * 0.5, R1 = hr.x * 0.98; cap(1.1, 0.36 * Math.PI, 0, hatC, 0.012); B.tube([ring(y0 + 0.03, R1, hatC), ring(y0 - 0.045, R1 * 1.5, hatC, 0.5), ring(y0 - 0.06, R1 * 1.47, hatC, -0.8), ring(y0 + 0.005, R1 * 0.97, hatC.clone().multiplyScalar(0.8), -0.8)], { tan: up }); }
-  if (hat === 'cap') { cap(1.09, 0.42 * Math.PI, 0.25, hatC, 0.012); B.ellipsoid(V(0, hc.y + hr.y * 0.34, hc.z + hr.z * 1.05), V(0.125, 0.016, 0.13), hw, hatC, { W: 10, H: 5 }); }
+  if (hat === 'bucket') { const y0 = hc.y + hr.y * 0.46, R1 = hr.x * 0.99; cap(1.09, 0.4 * Math.PI, 0, hatC, 0.014); B.tube([ring(y0 + 0.03, R1, hatC), ring(y0 - 0.05, R1 * 1.5, hatC, 0.5), ring(y0 - 0.066, R1 * 1.47, hatC, -0.8), ring(y0 + 0.005, R1 * 0.97, hatC.clone().multiplyScalar(0.8), -0.8)], { tan: up, sides: 24 }); }
+  if (hat === 'cap') { cap(1.085, 0.42 * Math.PI, 0.25, hatC, 0.012); B.ellipsoid(V(0, hc.y + hr.y * 0.36, hc.z + hr.z * 1.08), V(0.135, 0.016, 0.135), hw, hatC, { W: 12, H: 5 }); }
   if (hat === 'tophat' || hat === 'fedora') {
-    const y0 = hc.y + hr.y * 0.6, top = hat === 'tophat', br = top ? 0.265 : 0.3, cr = top ? 0.15 : 0.165, ch = top ? 0.31 : 0.15, band = C(L.bandColor !== undefined ? L.bandColor : 0xc0392b);
-    B.tube([ring(y0, 0.03, hatC, -1), ring(y0, br, hatC, -1), ring(y0 + 0.022, br, hatC, 1), ring(y0 + 0.022, cr, hatC, 0.6), ring(y0 + 0.024, cr * 1.01, band), ring(y0 + 0.085, cr * 1.01, band), ring(y0 + 0.087, cr, hatC), ring(y0 + ch, cr * (top ? 1.1 : 0.94), hatC), ring(y0 + ch + 0.012, cr * 0.9, hatC, 0.8), ring(y0 + ch + 0.014, 0.01, hatC, 1)], { tan: up });
+    const y0 = hc.y + hr.y * 0.66, top = hat === 'tophat', br = top ? 0.285 : 0.32, cr = top ? 0.162 : 0.178, ch = top ? 0.32 : 0.155, band = C(L.bandColor !== undefined ? L.bandColor : 0xc0392b);
+    B.tube([ring(y0, 0.03, hatC, -1), ring(y0, br, hatC, -1), ring(y0 + 0.022, br, hatC, 1), ring(y0 + 0.022, cr, hatC, 0.6), ring(y0 + 0.024, cr * 1.01, band), ring(y0 + 0.085, cr * 1.01, band), ring(y0 + 0.087, cr, hatC), ring(y0 + ch, cr * (top ? 1.1 : 0.94), hatC), ring(y0 + ch + 0.012, cr * 0.9, hatC, 0.8), ring(y0 + ch + 0.014, 0.01, hatC, 1)], { tan: up, sides: 24 });
   }
-  if (hat === 'band') B.tube([ring(hc.y + hr.y * 0.34, hr.x * 0.965, hatC), ring(hc.y + hr.y * 0.4, hr.x * 0.985, hatC), ring(hc.y + hr.y * 0.56, hr.x * 0.9, hatC), ring(hc.y + hr.y * 0.6, hr.x * 0.83, hatC)], { tan: up });
+  if (hat === 'band') B.ellipsoid(V(hc.x, hc.y, hc.z), V(hr.x * 1.035, hr.y * 1.035, hr.z * 1.035), hw, hatC, { phi: [0.3 * Math.PI, 0.4 * Math.PI], W: 26, H: 3, shape });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(B.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(B.nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(B.col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(B.uv, 2));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(B.si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(B.sw, 4)); g.setIndex(B.idx);
@@ -204,7 +228,9 @@ export function buildToon(rig, L) {
   const mesh = new THREE.SkinnedMesh(geo, mat); mesh.castShadow = true; mesh.frustumCulled = false;
   const parent = src.parent; for (const s of skinned) s.parent.remove(s); parent.add(mesh); mesh.bind(skeleton, src.bindMatrix);
   const bones = {}; skeleton.bones.forEach(b => bones[b.name] = b);
-  return { model, mesh, mat, bones };
+  // ankle position in the shin's bind space: lets procedural poses drag the IK feet along (engine.snapFeet)
+  const footLocal = {}; for (const S of ['L', 'R']) footLocal[S] = J['Foot' + S].clone().applyMatrix4(src.bindMatrix).applyMatrix4(skeleton.boneInverses[bi['LowerLeg' + S]]);
+  return { model, mesh, mat, bones, footLocal };
 }
 
 // ---------------- the cast ----------------
